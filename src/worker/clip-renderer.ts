@@ -8,7 +8,7 @@
  * memory (and VRAM) bounded no matter how far ahead the renderer runs.
  */
 import { ALL_FORMATS, AudioSampleSink, BlobSource, CanvasSink, Input, VideoSampleSink } from 'mediabunny';
-import type { AudioSample, InputVideoTrack, VideoSinkDecoderOptions } from 'mediabunny';
+import type { AudioSample, InputAudioTrack, InputVideoTrack, VideoSinkDecoderOptions } from 'mediabunny';
 import { AUDIO_CHANNELS, AUDIO_SAMPLE_RATE, AudioNormalizer } from '../lib/audio';
 import {
 	BlurredBackdrop,
@@ -20,6 +20,15 @@ import {
 } from '../lib/effects';
 import { FaceBlurrer, faceBlurPreset, loadFaceClassifier } from '../lib/face-blur';
 import { GpsMiniMap, type GpsOverlayInput } from '../lib/gps-map';
+import { InfoStamp, type InfoStampInput } from '../lib/info-stamp';
+import {
+	VoiceAnalyzer,
+	VoiceRemover,
+	summarizePassages,
+	voiceRemovalPreset,
+	type VoicePlan,
+	type VoiceRemovalPreset,
+} from '../lib/voice-removal';
 import {
 	ANALYSIS_LONG_EDGE,
 	ClipMotionAnalyzer,
@@ -30,7 +39,7 @@ import {
 	type StabilizerPlan,
 	type StabilizerPreset,
 } from '../lib/stabilizer';
-import type { FaceBlurSetting, FitMode, StabilizerSetting } from '../types';
+import type { FaceBlurSetting, FitMode, StabilizerSetting, VoiceRemovalSetting, VoiceReport } from '../types';
 
 export interface ClipRenderJob {
 	file: File;
@@ -51,6 +60,8 @@ export interface ClipRenderJob {
 	stabilize: StabilizerSetting;
 	/** How automatically detected faces are obscured, or `off` to skip face detection. */
 	faceBlur: FaceBlurSetting;
+	/** Removes speech and keeps the background sound, or `off` to keep the audio as recorded. */
+	voiceRemoval: VoiceRemovalSetting;
 	/** Fills the bars around a letterboxed clip with a blurred copy of itself instead of black. */
 	blurredBackdrop: boolean;
 	/** Cut effects at the start and end of the clip, or null for hard cuts. */
@@ -70,6 +81,8 @@ export interface ClipRenderJob {
 	overlayX: number;
 	overlayY: number;
 	gps: GpsOverlayInput | null;
+	/** Time / location / weather stamp, or null when switched off. */
+	stamp: InfoStampInput | null;
 }
 
 export interface ClipRenderSink {
@@ -86,6 +99,8 @@ export interface ClipRenderResult {
 	/** End of the clip's audio on the clip-relative timeline, in seconds. */
 	audioEnd: number;
 	framesEmitted: number;
+	/** What voice removal did with this clip, or null when it was not requested. */
+	voice: VoiceReport | null;
 }
 
 const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : String(error));
@@ -164,6 +179,43 @@ async function analyzeClipMotion(
 	}
 }
 
+/** Seconds of audio around the used part that also feed the background estimate. */
+const VOICE_CONTEXT_SECONDS = 8;
+
+/**
+ * First voice-removal pass: listens to the clip once (plus some context around a short highlight
+ * segment, so the background is learned from more than a few seconds) and finds the speech.
+ */
+async function analyzeClipVoice(
+	audioTrack: InputAudioTrack,
+	from: number,
+	to: number,
+	preset: VoiceRemovalPreset,
+	isCanceled: () => boolean,
+): Promise<VoicePlan | null> {
+	const analyzer = new VoiceAnalyzer();
+	const normalizer = new AudioNormalizer();
+	const sink = new AudioSampleSink(audioTrack);
+	const contextStart = Math.max(0, from - VOICE_CONTEXT_SECONDS);
+	for await (const sample of sink.samples(contextStart, to + VOICE_CONTEXT_SECONDS)) {
+		let normalized: AudioSample | null = null;
+		try {
+			if (isCanceled()) return null;
+			normalized = normalizer.convert(sample);
+			const frames = normalized.numberOfFrames;
+			if (frames === 0) continue;
+			const stereo = toPlanarStereo(normalized);
+			const mono = new Float32Array(frames);
+			for (let index = 0; index < frames; index++) mono[index] = (stereo[index] + stereo[frames + index]) / 2;
+			analyzer.push(mono, normalized.timestamp);
+		} finally {
+			if (normalized && normalized !== sample) normalized.close();
+			sample.close();
+		}
+	}
+	return analyzer.finish(preset);
+}
+
 /**
  * Decodes, composites and emits one clip. Video and audio are pulled concurrently so the two
  * decoders (which the browser runs on their own threads) both stay busy.
@@ -177,6 +229,13 @@ export async function renderClip(
 	const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
 	if (!ctx) throw new Error('Could not create a 2D rendering context.');
 	const gpsMap = job.gps ? new GpsMiniMap(job.gps, job.width, job.height) : null;
+	const stamp = job.stamp
+		? new InfoStamp(
+				{ ...job.stamp, avoid: [...(job.stamp.avoid ?? []), ...(gpsMap ? [gpsMap.frameRect] : [])] },
+				job.width,
+				job.height,
+			)
+		: null;
 	const backdrop = job.blurredBackdrop ? new BlurredBackdrop(job.width, job.height) : null;
 	let faceBlurrer: FaceBlurrer | null = null;
 
@@ -241,6 +300,51 @@ export async function renderClip(
 				);
 			}
 		}
+
+		const voicePreset = voiceRemovalPreset(job.voiceRemoval);
+		let voicePlan: VoicePlan | null = null;
+		let voice: VoiceReport | null = null;
+		if (voicePreset && job.wantAudio && !isCanceled()) {
+			const audioTrack = await input.getPrimaryAudioTrack();
+			if (!audioTrack) {
+				voice = { status: 'no-audio', seconds: 0, passages: [] };
+			} else if (!(await audioTrack.canDecode())) {
+				// encodeAudio skips such a track too, so the clip ends up silent - nothing can leak.
+				voice = {
+					status: 'no-audio',
+					seconds: 0,
+					passages: [],
+					message: `This browser cannot decode the clip's audio (${(await audioTrack.getCodec()) ?? 'unknown codec'}), so the clip is silent.`,
+				};
+			} else {
+				const startedAt = performance.now();
+				try {
+					voicePlan = await analyzeClipVoice(audioTrack, readStart, readEnd, voicePreset, isCanceled);
+					if (voicePlan) {
+						const summary = summarizePassages(voicePlan.passages, readStart, readEnd);
+						const took = `${((performance.now() - startedAt) / 1000).toFixed(1)}s`;
+						if (summary.passages.length > 0) {
+							voice = { status: 'removed', seconds: summary.seconds, passages: summary.passages };
+							sink.log(
+								`Voice removal: cleaned ${summary.passages.length} speech passage${summary.passages.length === 1 ? '' : 's'} ` +
+									`(${summary.seconds.toFixed(1)}s), background kept (analysed in ${took}).`,
+								'info',
+							);
+						} else {
+							voicePlan = null;
+							voice = { status: 'not-detected', seconds: 0, passages: [] };
+							sink.log('Voice removal: no voice detected, so the audio is kept as recorded.', 'warn');
+						}
+					}
+				} catch (error) {
+					voicePlan = null;
+					voice = { status: 'failed', seconds: 0, passages: [], message: errorMessage(error) };
+					// The user asked for speech to be removed; keeping it silently would leak it.
+					sink.log(`Voice removal failed (${errorMessage(error)}); this clip is muted instead.`, 'error');
+				}
+			}
+		}
+		const muteAudio = voice?.status === 'failed';
 
 		// Audio is only committed once the clip's video is known to encode, so a clip that dies on
 		// the very first frame never leaves orphaned audio behind in the timeline.
@@ -314,6 +418,7 @@ export async function renderClip(
 				}
 
 				gpsMap?.draw(ctx, timestamp);
+				stamp?.draw(ctx, timestamp);
 				// Snapshotting the canvas is what hands the pixels over to the encoder thread; from
 				// here on the frame is just a handle, so it can safely cross a worker boundary.
 				const frame = new VideoFrame(canvas, {
@@ -355,12 +460,30 @@ export async function renderClip(
 
 		let audioEnd = 0;
 		const encodeAudio = async (): Promise<void> => {
-			if (!job.wantAudio) return;
+			if (!job.wantAudio || muteAudio) return;
 			const audioTrack = await input.getPrimaryAudioTrack();
 			if (!audioTrack || !(await audioTrack.canDecode())) return;
 			if (!(await firstFrameEmitted)) return;
 
 			const normalizer = new AudioNormalizer();
+			const remover = voicePlan ? new VoiceRemover(voicePlan, AUDIO_CHANNELS, job.effectSeed) : null;
+			// The remover delays its output, so its chunks are placed on a clock of their own that
+			// starts where the first source chunk started.
+			let removerStart: number | null = null;
+			let removerFrames = 0;
+
+			const emit = async (data: Float32Array, frames: number, startedAt: number) => {
+				if (frames <= 0) return;
+				applyEdgeFade(data, frames, startedAt, clipDuration, job.audioFadeSeconds);
+				await sink.audio(data, frames, startedAt);
+				audioEnd = startedAt + frames / AUDIO_SAMPLE_RATE;
+			};
+			const emitCleaned = async (cleaned: { data: Float32Array; frames: number }) => {
+				const startedAt = (removerStart ?? 0) + removerFrames / AUDIO_SAMPLE_RATE;
+				removerFrames += cleaned.frames;
+				await emit(cleaned.data, cleaned.frames, startedAt);
+			};
+
 			const sink_ = new AudioSampleSink(audioTrack);
 			for await (const sample of sink_.samples(readStart, readEnd)) {
 				let normalized: AudioSample | null = null;
@@ -381,14 +504,18 @@ export async function renderClip(
 						: normalized.numberOfFrames;
 					if (frames <= 0) continue;
 					const data = toPlanarStereo(normalized, frames);
-					applyEdgeFade(data, frames, startedAt, clipDuration, job.audioFadeSeconds);
-					await sink.audio(data, frames, startedAt);
-					audioEnd = startedAt + frames / AUDIO_SAMPLE_RATE;
+					if (remover) {
+						removerStart ??= startedAt;
+						await emitCleaned(remover.process(data, frames, readStart + startedAt));
+					} else {
+						await emit(data, frames, startedAt);
+					}
 				} finally {
 					if (normalized && normalized !== sample) normalized.close();
 					sample.close();
 				}
 			}
+			if (remover && !isCanceled()) await emitCleaned(remover.flush());
 		};
 
 		const [videoResult, audioResult] = await Promise.allSettled([encodeVideo(), encodeAudio()]);
@@ -397,7 +524,7 @@ export async function renderClip(
 		}
 		if (videoResult.status === 'rejected') throw videoResult.reason;
 
-		return { videoEnd: videoResult.value, audioEnd, framesEmitted };
+		return { videoEnd: videoResult.value, audioEnd, framesEmitted, voice };
 	} finally {
 		faceBlurrer?.dispose();
 		input.dispose();

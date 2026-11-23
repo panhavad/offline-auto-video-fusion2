@@ -64,6 +64,8 @@ export class GpsMiniMap {
 	private readonly base: OffscreenCanvas;
 	private readonly altitudeGraph: AltitudeGraph | null;
 	private readonly informationRows = new Map<Exclude<GpsInfoItem, 'altitude'>, number>();
+	/** Where the map sits, as fractions of the frame, so other overlays can keep clear of it. */
+	readonly frameRect: FrameRect;
 
 	constructor(
 		private readonly input: GpsOverlayInput,
@@ -120,6 +122,12 @@ export class GpsMiniMap {
 			if (overlaps) y = atBottom ? avoidY - this.height : avoidBottom;
 		}
 		this.y = Math.round(Math.min(Math.max(0, y), frameHeight - this.height));
+		this.frameRect = {
+			x: this.x / frameWidth,
+			y: this.y / frameHeight,
+			width: this.width / frameWidth,
+			height: this.height / frameHeight,
+		};
 
 		const minLatitude = Math.min(...input.points.map((point) => point.latitude));
 		const maxLatitude = Math.max(...input.points.map((point) => point.latitude));

@@ -20,6 +20,8 @@ even when the server is gone.
 - [Stabilization](#stabilization)
 - [GPS matching](#gps-matching)
 - [Face privacy](#face-privacy)
+- [Voice privacy](#voice-privacy)
+- [Time, location & weather stamp](#time-location--weather-stamp)
 - [Offline](#offline)
 - [Browser support](#browser-support)
 - [Project layout](#project-layout)
@@ -205,6 +207,8 @@ instead.
 | Frame rate | Upper limit — source frames are never duplicated to reach it. *Auto* (default) matches the fastest selected clip, or falls back to a 120 fps limit when no source rate can be detected. |
 | Stabilizer | Software stabilization applied automatically to **every** clip. *Off* (default) skips it entirely; *Light* / *Standard* / *Strong* trade an increasing crop for an increasingly steady picture. See [Stabilization](#stabilization). |
 | Face privacy | Automatically finds human faces and hides them. *Off* (default) skips detection entirely; *Blur faces* / *Blur faces (strong)* soften them, *Pixelate faces* replaces them with blocks. See [Face privacy](#face-privacy). |
+| Voice privacy | Removes people talking near the camera and keeps the background sound. *Off* (default) keeps all sound; *Remove voices, keep background* cleans the speech it detects; *strict* is more sensitive and leaves wider margins. Every clip shows whether a voice was found and removed. See [Voice privacy](#voice-privacy). |
+| Time, location & weather stamp | Three independent toggles (or *Show all*) that burn the recording time (ticking with the video, in the place's own time zone), the place name and the weather at that hour into a corner of the video. See [Time, location & weather stamp](#time-location--weather-stamp). |
 | GPS mini map | An optional GPS group accepts GPX, KML, GeoJSON or CSV and previews the route in the shared output preview before merging. A timestamped track is matched by recording time: every frame looks up the track position for the clip's recording timestamp plus the elapsed time inside the clip, interpolated between the surrounding GPS fixes. See [GPS matching](#gps-matching). |
 | Time match tolerance | How long before the first or after the last GPS fix a clip may be recorded and still snap to that end of the route (default ±15 minutes; *Exact track time only* disables it). |
 | Mini map display | Places the overlay in any corner, defaults to 25% of the video width, sizes it from 15–50%, adjusts its opacity, rotates it through 0–359°, chooses a plain or illustrative offline-map background, and independently shows, hides, or reorders speed, altitude profile, traveled distance, coordinates, and the video's date and time. |
@@ -261,7 +265,7 @@ The live preview next to it plays the output exactly as it will be encoded, stra
 files and without encoding anything: the frame has the output's real shape and orientation, and it
 shows the clip order, cropping or blurred-background framing, transitions, title style and GPS mini
 map. ▶ / ❚❚ (or a click on the picture) plays and pauses, ⏮ ⏭ jump between clips, the slider scrubs
-through the timeline, 🔊 mutes and *Full screen* enlarges it. Stabilization and face privacy are
+through the timeline, 🔊 mutes and *Full screen* enlarges it. Stabilization, face privacy and voice privacy are
 only applied while rendering. A clip the browser's `<video>` element cannot play (for example an
 unusual codec) is shown as a placeholder for its duration but still renders normally.
 
@@ -321,6 +325,26 @@ mini map also steps aside for the title, below it in a top corner and above it i
 instead of covering it. Tick *Show app UI zones* under the preview to shade those areas. The guide
 is only drawn in the preview, never into the video.
 
+### Intro teaser for a full merge
+
+A *Full merge* can open with a teaser that shows viewers everything that is coming before the full
+video starts. Tick **Intro teaser** in **Output & preview**:
+
+| Setting | Meaning |
+| --- | --- |
+| Seconds per clip | Length of each clip's moment in the teaser (default *1.5 s*, 0.5–5 s). |
+| Max intro | Upper limit of the whole teaser (default *15 s*, 3–60 s). |
+| Take from | *Middle of each clip* (default), *start* or *end* of the part the full merge uses. |
+| Transition | Effect at every teaser cut, including the cut into the full video (default *Mix*). |
+
+The teaser is planned exactly like a highlight reel — every clip gets a moment, and the moments are
+shortened evenly when they would exceed *Max intro* — then the clips follow in full, in list order.
+The title pops in with the first teaser shot, the teaser's last transition carries into the start
+of the full video, and every teaser cut gets the same click-free audio fade. Stabilization, face and
+voice privacy, the stamp and the GPS mini map apply to the teaser as well. It needs at least two
+clips, and the summary shows the plan (e.g. *4 moments × 1.5s = 6.0s teaser, then the full 0:44
+video*). The live preview plays the teaser too.
+
 ## Deployment
 
 The build output in `dist/` is fully static — any web server or object storage works. The container
@@ -379,11 +403,19 @@ Other notes:
   with optical-flow motion tracking — no per-clip setup. See [Stabilization](#stabilization).
 - **Automatic face blurring** (default *off*): faces are detected on your own machine and blurred
   or pixelated in the merged video, with no per-clip setup. See [Face privacy](#face-privacy).
+- **Voice removal** (default *off*): conversations near the camera are replaced by the clip's own
+  background sound, on your own machine; each clip reports whether a voice was removed or none was
+  found. See [Voice privacy](#voice-privacy).
+- **Time, location & weather stamp** (default *off*): recording time, place and weather burned into
+  the video, each switchable on its own. See [Time, location & weather stamp](#time-location--weather-stamp).
 - **Title text burned into every frame**, with 9 positions (default *bottom right*) and a free
   colour (default *white*), an adjustable size (default *4 %*), an optional shadow for legibility and
   six text styles (default *Classic*), from classic to TikTok-style bold outlines and caption boxes.
 - **Highlight reels** for social media: a 9:16 or 16:9 clip with ~2 s of every video, capped at
   30 s, with transitions and blurred-background framing. See [Highlight reels](#highlight-reels).
+- **Intro teaser** (full merge, default *off*): the merged video opens with a quick montage of a
+  moment from every clip — 1.5 s each, at most 15 s, with transitions — and then plays the full
+  clips. See [Highlight reels](#highlight-reels).
 - **Live output preview** that plays the result in its real frame shape before anything is
   encoded.
 - **Sorting by name, modified date or created date**, ascending or descending, or a **manual order**
@@ -538,6 +570,71 @@ The bundled model is
 reproduced in the file's own header.
 
 
+## Voice privacy
+
+*Voice privacy* keeps a clip's background sound — wind, traffic, water, a crowd — and takes out the
+people talking close to the camera, so a private conversation never ends up in the merged video. It
+is **off by default**. Like everything else it runs entirely on this device; nothing is uploaded and
+no speech is recognised.
+
+**How a clip is processed** ([`src/lib/voice-removal.ts`](src/lib/voice-removal.ts)):
+
+1. **Listen once.** The clip's audio (plus up to 8 s around a short highlight segment) is decoded and
+   analysed in 43 ms frames. A low percentile of every frequency bin over time is the background's
+   spectrum. A frame counts as speech when the speech band (250 Hz–4 kHz) rises above that
+   background *and* the frame has a clear pitch: voiced speech is a comb of harmonics, which shows up
+   as one sharp cepstral peak between 70 and 400 Hz. Rumble, wind and traffic do not, so they are
+   never mistaken for a voice. Short pauses between words are bridged, and a margin before and after
+   each passage also covers unvoiced consonants.
+2. **Re-synthesise.** Outside the speech passages the audio passes through bit-exact. Inside them,
+   every bin between 60 Hz and 11 kHz that rises above the background is replaced by noise at the
+   background's own level — learned from the moments just before — with a random phase, so the words
+   become unintelligible instead of merely quieter while the room tone carries on.
+
+| Mode | Behaviour |
+| --- | --- |
+| *Off* | Audio is kept as recorded (default). |
+| *Remove voices, keep background* | Cleans the passages it detects; the background is left untouched elsewhere. |
+| *Remove voices (strict)* | Detects quieter and more distant voices, bridges longer pauses, adds wider margins, and replaces the whole speech band inside each passage. |
+
+**Every clip says what happened.** After rendering, the clip list shows a pill per clip:
+*🔇 Voice removed · 6.2s* (hover for the exact passages), *🎙 No voice detected · sound kept*,
+*🔈 No audio track*, or *⚠ Voice removal failed · muted*. The log ends with a summary naming the
+clips that were cleaned and — as a warning — the ones whose sound was **not** changed because no
+voice was found, so you can check those or re-run them in strict mode. If the analysis itself
+fails, the clip is muted rather than published with the conversation in it.
+
+**Limits worth knowing.** Singing and other pitched sounds (some music, a whistle) can be detected
+as speech and replaced too. A voice that is far away and barely above the background may be missed
+by the default mode — that is what *strict* and the per-clip report are for. **Listen to the output
+before publishing.**
+
+
+## Time, location & weather stamp
+
+An optional box burned into a corner of the video, with three lines that can be switched on
+independently (or all at once with *Show all*):
+
+- **🕒 Date & time** — the clip's recording time, advancing with every frame, shown in the local
+  time zone of the place where it was filmed (from the weather lookup), else this device's zone.
+- **📍 Location** — the place name, e.g. *Sangkat Boeng Keng Kang Ti Muoy, Phnom Penh, Cambodia*,
+  or the coordinates when no name can be looked up.
+- **⛅ Weather** — temperature, conditions, humidity and wind at that hour, e.g.
+  *26°C · Overcast · 💧 83% · 💨 6 km/h*.
+
+A clip's location comes from the camera's own location tag (iPhone, most Android phones), or — when
+a GPS file is loaded — from its matched position on the track (see [GPS matching](#gps-matching)).
+The stamp steps aside for the title and the GPS mini map, stays inside the app safe zones of a
+highlight reel, and is shown in both previews. The clip list shows each clip's place and weather
+under its name, and the panel says how many clips could be placed.
+
+**The only online feature.** Place names come from [OpenStreetMap Nominatim](https://nominatim.org/)
+and weather from [Open-Meteo](https://open-meteo.com/) (forecast model for recent days, the ERA5
+reanalysis archive for older ones); neither needs an account. Only the coordinates and the hour are
+sent — never a video or its sound. Results are cached in local storage, so a folder that was looked
+up once renders the same stamp offline; without a network the stamp shows the time and coordinates.
+
+
 ### Mixed audio formats
 
 You do not have to care about the channel layout or sample rate of the source clips. An encoder is
@@ -609,6 +706,9 @@ src/lib/title-overlay.ts       title rasterisation in every text style
 src/lib/hardware.ts            GPU/CPU detection and the lane + look-ahead budget it derives
 src/lib/stabilizer.ts          optical-flow motion analysis, trajectory smoothing, frame correction
 src/lib/face-blur.ts           Haar face detection, box tracking, and the blur/pixelate pass
+src/lib/voice-removal.ts       speech detection (band level + cepstral pitch) and STFT voice replacement
+src/lib/info-stamp.ts          time / location / weather stamp drawing
+src/lib/place-weather.ts       place-name (Nominatim) and weather (Open-Meteo) lookups with a local cache
 src/assets/                    the bundled face detection model (OpenCV Haar cascade)
 src/lib/opencv.ts              lazy OpenCV.js loader (isolates its thenable module object)
 src/lib/audio.ts               normalizes any channel layout / sample rate to 48 kHz stereo

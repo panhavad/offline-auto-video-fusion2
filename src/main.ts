@@ -4,7 +4,10 @@ import { formatFrameRate, resolveFrameRate } from './lib/framerate';
 import { parseGpsFile } from './lib/gps';
 import { FACE_BLUR_LABELS } from './lib/face-blur';
 import { GpsMiniMap, type GpsOverlayInput } from './lib/gps-map';
-import { formatOffset, isTimedTrack, planGpsMatches } from './lib/gps-match';
+import { formatOffset, isTimedTrack, planGpsMatches, sampleTrackAt } from './lib/gps-match';
+import { InfoStamp, formatCoordinates, formatWeather, describeWeather, stampEnabled, type InfoStampInput } from './lib/info-stamp';
+import { lookupPlace, lookupWeather } from './lib/place-weather';
+import { VOICE_REMOVAL_LABELS } from './lib/voice-removal';
 import { describeHardware, detectHardware } from './lib/hardware';
 import { TRANSITION_LABELS, segmentTransitions } from './lib/effects';
 import { highlightResolution, planHighlight, type HighlightPlan } from './lib/highlight';
@@ -15,6 +18,8 @@ import {
 	loadSettings,
 	sanitizeHighlightClipSeconds,
 	sanitizeHighlightMaxSeconds,
+	sanitizeIntroClipSeconds,
+	sanitizeIntroMaxSeconds,
 	sanitizeTitleScale,
 	saveSettings,
 	type AppSettings,
@@ -25,7 +30,9 @@ import { CREATION_DATE_SOURCE_LABELS, type CreationDateSource } from './lib/vide
 import { PreviewPlayer, formatPreviewTime, type PreviewSegment, type PreviewState } from './preview-player';
 import type {
 	ClipSegment,
+	ClipStampInfo,
 	FitMode,
+	GeoPoint,
 	MergeItem,
 	MergeProgress,
 	MergeSettings,
@@ -34,6 +41,7 @@ import type {
 	ProbeResult,
 	SortDirection,
 	SortKey,
+	VoiceReport,
 	WorkerInMessage,
 	WorkerOutMessage,
 } from './types';
@@ -63,6 +71,8 @@ interface ClipEntry {
 	status: ClipStatus;
 	note: string;
 	included: boolean;
+	/** What voice removal did in the last render, or null when it was not used. */
+	voice: VoiceReport | null;
 }
 
 const el = <T extends HTMLElement>(id: string): T => {
@@ -99,6 +109,13 @@ const ui = {
 	acceleration: el<HTMLSelectElement>('acceleration'),
 	stabilize: el<HTMLSelectElement>('stabilize'),
 	faceBlur: el<HTMLSelectElement>('face-blur'),
+	voiceRemoval: el<HTMLSelectElement>('voice-removal'),
+	stampTime: el<HTMLInputElement>('stamp-time'),
+	stampLocation: el<HTMLInputElement>('stamp-location'),
+	stampWeather: el<HTMLInputElement>('stamp-weather'),
+	stampAll: el<HTMLButtonElement>('stamp-all'),
+	stampPosition: el<HTMLSelectElement>('stamp-position'),
+	stampStatus: el<HTMLSpanElement>('stamp-status'),
 	gpsFile: el<HTMLInputElement>('gps-file'),
 	gpsClear: el<HTMLButtonElement>('gps-clear'),
 	gpsStatus: el<HTMLSpanElement>('gps-status'),
@@ -133,6 +150,14 @@ const ui = {
 	transition: el<HTMLSelectElement>('transition'),
 	highlightInfo: el<HTMLParagraphElement>('highlight-info'),
 	mergeModeInfo: el<HTMLParagraphElement>('merge-mode-info'),
+	introControls: el<HTMLDivElement>('intro-controls'),
+	introEnabled: el<HTMLInputElement>('intro-enabled'),
+	introOptions: el<HTMLDivElement>('intro-options'),
+	introSeconds: el<HTMLInputElement>('intro-seconds'),
+	introMax: el<HTMLInputElement>('intro-max'),
+	introPick: el<HTMLSelectElement>('intro-pick'),
+	introTransition: el<HTMLSelectElement>('intro-transition'),
+	introInfo: el<HTMLParagraphElement>('intro-info'),
 	playerBlock: el<HTMLDivElement>('player-block'),
 	playerLabel: el<HTMLSpanElement>('player-label'),
 	playerFullscreen: el<HTMLButtonElement>('player-fullscreen'),
@@ -326,12 +351,23 @@ const applySettingsToForm = () => {
 	ui.highlightPick.value = settings.highlightPick;
 	ui.highlightFraming.value = settings.highlightFraming;
 	ui.transition.value = settings.transition;
+	ui.introEnabled.checked = settings.introEnabled;
+	ui.introSeconds.value = String(settings.introClipSeconds);
+	ui.introMax.value = String(settings.introMaxSeconds);
+	ui.introPick.value = settings.introPick;
+	ui.introTransition.value = settings.introTransition;
 	ui.resolution.value = settings.resolution;
 	ui.aspectRatio.value = settings.aspectRatio;
 	ui.frameRate.value = settings.frameRate === 'auto' ? 'auto' : String(settings.frameRate);
 	ui.acceleration.value = settings.accelerationMode;
 	ui.stabilize.value = settings.stabilize;
 	ui.faceBlur.value = settings.faceBlur;
+	ui.voiceRemoval.value = settings.voiceRemoval;
+	ui.stampTime.checked = settings.stampShowTime;
+	ui.stampLocation.checked = settings.stampShowLocation;
+	ui.stampWeather.checked = settings.stampShowWeather;
+	ui.stampPosition.value = settings.stampPosition;
+	updateStampAllButton();
 	ui.gpsPosition.value = settings.gpsMapPosition;
 	ui.gpsSize.value = String(settings.gpsMapSize);
 	ui.gpsBackground.value = settings.gpsMapBackground;
@@ -374,6 +410,11 @@ const readSettingsFromForm = () => {
 	settings.highlightPick = ui.highlightPick.value as AppSettings['highlightPick'];
 	settings.highlightFraming = ui.highlightFraming.value as AppSettings['highlightFraming'];
 	settings.transition = ui.transition.value as AppSettings['transition'];
+	settings.introEnabled = ui.introEnabled.checked;
+	settings.introClipSeconds = sanitizeIntroClipSeconds(ui.introSeconds.value);
+	settings.introMaxSeconds = sanitizeIntroMaxSeconds(ui.introMax.value);
+	settings.introPick = ui.introPick.value as AppSettings['introPick'];
+	settings.introTransition = ui.introTransition.value as AppSettings['introTransition'];
 	settings.resolution = ui.resolution.value as AppSettings['resolution'];
 	settings.aspectRatio = ui.aspectRatio.value as AppSettings['aspectRatio'];
 	settings.frameRate =
@@ -381,6 +422,12 @@ const readSettingsFromForm = () => {
 	settings.accelerationMode = ui.acceleration.value as AppSettings['accelerationMode'];
 	settings.stabilize = ui.stabilize.value as AppSettings['stabilize'];
 	settings.faceBlur = ui.faceBlur.value as AppSettings['faceBlur'];
+	settings.voiceRemoval = ui.voiceRemoval.value as AppSettings['voiceRemoval'];
+	settings.stampShowTime = ui.stampTime.checked;
+	settings.stampShowLocation = ui.stampLocation.checked;
+	settings.stampShowWeather = ui.stampWeather.checked;
+	settings.stampPosition = ui.stampPosition.value as AppSettings['stampPosition'];
+	updateStampAllButton();
 	settings.gpsMapPosition = ui.gpsPosition.value as AppSettings['gpsMapPosition'];
 	settings.gpsMapSize = Math.min(50, Math.max(15, Number(ui.gpsSize.value) || DEFAULT_SETTINGS.gpsMapSize));
 	settings.gpsMapBackground = ui.gpsBackground.value as AppSettings['gpsMapBackground'];
@@ -416,6 +463,9 @@ const applyModeState = () => {
 	const highlight = isHighlight();
 	ui.highlightControls.classList.toggle('hidden', !highlight);
 	ui.mergeModeInfo.classList.toggle('hidden', highlight);
+	// The intro teaser belongs to a full merge; a highlight reel already is all teaser.
+	ui.introControls.classList.toggle('hidden', highlight);
+	ui.introOptions.classList.toggle('hidden', !settings.introEnabled);
 	// App safe zones only matter for a reel that is posted to a social feed.
 	ui.playerSafeWrap.classList.toggle('hidden', !highlight);
 	ui.keepRatioWrap.classList.toggle('hidden', highlight || settings.orientation !== 'any');
@@ -456,6 +506,11 @@ const mergeSettings = (): MergeSettings => {
 		frameRate: settings.frameRate,
 		stabilize: settings.stabilize,
 		faceBlur: settings.faceBlur,
+		voiceRemoval: settings.voiceRemoval,
+		stampShowTime: settings.stampShowTime,
+		stampShowLocation: settings.stampShowLocation,
+		stampShowWeather: settings.stampShowWeather,
+		stampPosition: settings.stampPosition,
 		includeAudio: settings.includeAudio,
 		preferHardware: settings.preferHardware,
 		accelerationMode: settings.accelerationMode,
@@ -478,6 +533,11 @@ const mergeSettings = (): MergeSettings => {
 		highlightPick: settings.highlightPick,
 		highlightFraming: settings.highlightFraming,
 		transition: settings.transition,
+		introEnabled: !highlight && settings.introEnabled,
+		introClipSeconds: settings.introClipSeconds,
+		introMaxSeconds: settings.introMaxSeconds,
+		introPick: settings.introPick,
+		introTransition: settings.introTransition,
 	};
 };
 
@@ -521,21 +581,45 @@ const isEligible = (entry: ClipEntry): boolean =>
 
 interface PlannedClip {
 	entry: ClipEntry;
+	/** Unique within the plan: the intro teaser shows a clip that appears again in full later. */
+	key: string;
+	/** Part of the intro teaser of a full merge. */
+	intro: boolean;
 	/** Highlight segment, or null when the clip is used from its start (merge mode). */
 	segment: ClipSegment | null;
 	seconds: number;
 }
 
+/** A teaser needs at least two clips to show "everything that is coming". */
+const introApplies = (eligible: ClipEntry[]): boolean => !isHighlight() && settings.introEnabled && eligible.length >= 2;
+
 /**
  * What the output will consist of. Summary, preview and render all use this, so the preview
  * always shows exactly what will be encoded.
  */
-const planOutput = (eligible: ClipEntry[]): { clips: PlannedClip[]; highlight: HighlightPlan | null } => {
+const planOutput = (
+	eligible: ClipEntry[],
+): { clips: PlannedClip[]; highlight: HighlightPlan | null; intro: HighlightPlan | null } => {
 	if (!isHighlight()) {
-		return {
-			clips: eligible.map((entry) => ({ entry, segment: null, seconds: plannedSeconds(entry) })),
-			highlight: null,
-		};
+		const full = eligible.map((entry) => ({ entry, key: entry.id, intro: false, segment: null, seconds: plannedSeconds(entry) }));
+		if (!introApplies(eligible)) return { clips: full, highlight: null, intro: null };
+		// The teaser takes its moment from the part of each clip that the full merge uses.
+		const intro = planHighlight(
+			full.map((clip) => clip.seconds),
+			settings.introClipSeconds,
+			settings.introMaxSeconds,
+			settings.introPick,
+		);
+		const teaser = full
+			.map((clip, index) => ({
+				entry: clip.entry,
+				key: `${clip.entry.id}#intro`,
+				intro: true,
+				segment: intro.segments[index],
+				seconds: intro.segments[index].seconds,
+			}))
+			.filter((clip) => clip.seconds > 0.01);
+		return { clips: [...teaser, ...full], highlight: null, intro };
 	}
 	const plan = planHighlight(
 		eligible.map((entry) => entry.probe?.duration ?? 0),
@@ -544,10 +628,16 @@ const planOutput = (eligible: ClipEntry[]): { clips: PlannedClip[]; highlight: H
 		settings.highlightPick,
 	);
 	const clips = eligible
-		.map((entry, index) => ({ entry, segment: plan.segments[index], seconds: plan.segments[index].seconds }))
+		.map((entry, index) => ({
+			entry,
+			key: entry.id,
+			intro: false,
+			segment: plan.segments[index],
+			seconds: plan.segments[index].seconds,
+		}))
 		// A clip whose length could not be read has nothing to contribute.
 		.filter((clip) => clip.seconds > 0.01);
-	return { clips, highlight: plan };
+	return { clips, highlight: plan, intro: null };
 };
 
 /** Mini-map input per clip, matched to the GPS track the same way the worker does it. */
@@ -558,7 +648,8 @@ const gpsInputsFor = (clips: PlannedClip[], avoid: FrameRect | null): Map<string
 	const plan = isTimedTrack(gpsTrack.points)
 		? planGpsMatches(
 				gpsTrack.points,
-				clips.map((clip) => ({
+				// Teaser segments reuse the match of their full clip.
+				clips.filter((clip) => !clip.intro).map((clip) => ({
 					id: clip.entry.id,
 					recordedAt: createdAtOf(clip.entry),
 					durationMs: clip.seconds * 1000,
@@ -572,7 +663,7 @@ const gpsInputsFor = (clips: PlannedClip[], avoid: FrameRect | null): Map<string
 		const recordedAt = createdAtOf(clip.entry);
 		const match = plan?.matches.get(clip.entry.id);
 		const trackStart = match?.trackStartTime ?? recordedAt;
-		inputs.set(clip.entry.id, {
+		inputs.set(clip.key, {
 			points: gpsTrack.points,
 			clipStartTime: recordedAt + offsetMs,
 			trackStartTime: trackStart === null ? null : trackStart + offsetMs,
@@ -594,6 +685,196 @@ const gpsInputsFor = (clips: PlannedClip[], avoid: FrameRect | null): Map<string
 		});
 	}
 	return inputs;
+};
+
+// ---------------------------------------------------------------------------
+// Time / location / weather stamp
+// ---------------------------------------------------------------------------
+
+const updateStampAllButton = () => {
+	const all = settings.stampShowTime && settings.stampShowLocation && settings.stampShowWeather;
+	ui.stampAll.textContent = all ? 'Hide all' : 'Show all';
+};
+
+/** Where a clip was filmed: the camera's own location tag, else its matched position on the GPS track. */
+const clipLocations = (clips: PlannedClip[]): Map<string, GeoPoint | null> => {
+	const locations = new Map<string, GeoPoint | null>();
+	const track = gpsTrack;
+	const plan = track && isTimedTrack(track.points)
+		? planGpsMatches(
+				track.points,
+				clips.map((clip) => ({
+					id: clip.entry.id,
+					recordedAt: createdAtOf(clip.entry),
+					durationMs: clip.seconds * 1000,
+					location: clip.entry.probe?.location ?? null,
+				})),
+				settings.gpsMatchTolerance,
+			)
+		: null;
+	for (const clip of clips) {
+		const tagged = clip.entry.probe?.location;
+		if (tagged) {
+			locations.set(clip.entry.id, { latitude: tagged.latitude, longitude: tagged.longitude });
+			continue;
+		}
+		const match = plan?.matches.get(clip.entry.id);
+		const sample = track && match && match.method !== 'none' && match.trackStartTime !== null
+			? sampleTrackAt(track.points, match.trackStartTime + (clip.segment?.start ?? 0) * 1000, match.toleranceMs)
+			: null;
+		locations.set(clip.entry.id, sample ? { latitude: sample.latitude, longitude: sample.longitude } : null);
+	}
+	return locations;
+};
+
+interface StampLookup {
+	key: string;
+	info: ClipStampInfo;
+	done: Promise<void>;
+	pending: boolean;
+}
+
+/** Resolved stamp contents per clip id; the key says which inputs (place, hour, toggles) they belong to. */
+const stampLookups = new Map<string, StampLookup>();
+let stampRefreshTimer = 0;
+
+const stampKeyOf = (location: GeoPoint | null, time: number | null): string =>
+	[
+		location ? `${location.latitude.toFixed(4)},${location.longitude.toFixed(4)}` : 'nowhere',
+		time === null ? 'untimed' : Math.round(time / 60_000),
+		settings.stampShowLocation ? 'L' : '',
+		settings.stampShowWeather || settings.stampShowTime ? 'W' : '',
+	].join('|');
+
+/** Starts (or reuses) the lookups for every clip in the output; returns once all have settled. */
+const refreshStampInfo = (planned: PlannedClip[]): Promise<void> => {
+	// Teaser segments show the same clip as its full entry, so each clip is looked up once.
+	const clips = planned.filter((clip) => !clip.intro);
+	if (!stampEnabled(settings) || clips.length === 0) {
+		updateStampStatus(clips);
+		return Promise.resolve();
+	}
+	const locations = clipLocations(clips);
+	const waits: Promise<void>[] = [];
+	for (const clip of clips) {
+		const id = clip.entry.id;
+		const location = locations.get(id) ?? null;
+		const time = clip.entry.probe ? createdAtOf(clip.entry) + (clip.segment?.start ?? 0) * 1000 : null;
+		const key = stampKeyOf(location, time);
+		const existing = stampLookups.get(id);
+		if (existing?.key === key) {
+			waits.push(existing.done);
+			continue;
+		}
+		const lookup: StampLookup = {
+			key,
+			info: { timeZone: null, placeName: null, location, weather: null },
+			pending: true,
+			done: Promise.resolve(),
+		};
+		lookup.done = (async () => {
+			if (location) {
+				const [placeName, weather] = await Promise.all([
+					settings.stampShowLocation ? lookupPlace(location) : Promise.resolve(null),
+					(settings.stampShowWeather || settings.stampShowTime) && time !== null
+						? lookupWeather(location, time)
+						: Promise.resolve(null),
+				]);
+				lookup.info = { timeZone: weather?.timeZone ?? null, placeName, location, weather: weather?.weather ?? null };
+			}
+			lookup.pending = false;
+			// A newer lookup may have replaced this one while it was running.
+			if (stampLookups.get(id) !== lookup) return;
+			updateStampStatus(clips);
+			schedulePlayerUpdate();
+			scheduleStampRender();
+		})();
+		stampLookups.set(id, lookup);
+		waits.push(lookup.done);
+	}
+	updateStampStatus(clips);
+	return Promise.all(waits).then(() => undefined);
+};
+
+let stampRenderTimer = 0;
+/** Lookups finish one by one; the clip list is redrawn once they pause instead of per result. */
+const scheduleStampRender = () => {
+	clearTimeout(stampRenderTimer);
+	stampRenderTimer = window.setTimeout(() => {
+		if (!merging) render();
+	}, 300);
+};
+
+const scheduleStampRefresh = () => {
+	clearTimeout(stampRefreshTimer);
+	stampRefreshTimer = window.setTimeout(() => {
+		void refreshStampInfo(planOutput(sortedEntries().filter(isEligible)).clips);
+	}, 250);
+};
+
+const updateStampStatus = (clips: PlannedClip[]) => {
+	if (!stampEnabled(settings)) {
+		ui.stampStatus.textContent =
+			'Recording time ticks with the video in the local time of the place. Location comes from the camera or the GPS file.';
+		return;
+	}
+	if (clips.length === 0) {
+		ui.stampStatus.textContent = 'Choose a folder: each clip gets its own time, place and weather.';
+		return;
+	}
+	const lookups = clips.map((clip) => stampLookups.get(clip.entry.id)).filter((lookup): lookup is StampLookup => Boolean(lookup));
+	const pending = lookups.filter((lookup) => lookup.pending).length;
+	const located = lookups.filter((lookup) => lookup.info.location).length;
+	const places = lookups.filter((lookup) => lookup.info.placeName).length;
+	const weather = lookups.filter((lookup) => lookup.info.weather).length;
+	const parts: string[] = [];
+	if (pending > 0) parts.push(`Looking up ${lookups.length - pending}/${lookups.length}…`);
+	if (settings.stampShowLocation || settings.stampShowWeather) {
+		parts.push(`${located}/${clips.length} clips have a location`);
+	}
+	if (settings.stampShowLocation && located > 0) parts.push(`${places} place name${places === 1 ? '' : 's'}`);
+	if (settings.stampShowWeather && located > 0) parts.push(`${weather} weather reading${weather === 1 ? '' : 's'}`);
+	const missing = clips.length - located;
+	ui.stampStatus.textContent =
+		parts.join(' · ') +
+		(missing > 0 && (settings.stampShowLocation || settings.stampShowWeather)
+			? `. ${missing === clips.length ? 'No clip has' : `${missing} clip${missing === 1 ? ' has' : 's have'}`} no location tag` +
+				`${gpsTrack ? ' and no matching GPS position' : ' - add a GPS file to place them'}.`
+			: '.');
+};
+
+/** Stamp drawing input for a clip, from whatever has been looked up so far. */
+const stampInputFor = (clip: PlannedClip, avoid: FrameRect | null): InfoStampInput | null => {
+	if (!stampEnabled(settings)) return null;
+	return {
+		showTime: settings.stampShowTime,
+		showLocation: settings.stampShowLocation,
+		showWeather: settings.stampShowWeather,
+		position: settings.stampPosition,
+		startTime: clip.entry.probe ? createdAtOf(clip.entry) + (clip.segment?.start ?? 0) * 1000 : null,
+		info: stampLookups.get(clip.entry.id)?.info ?? null,
+		safeArea: safeAreaFor(settings),
+		avoid: [avoid],
+	};
+};
+
+/** One-line summary of a clip's stamp for the clip list, e.g. "📍 Shibuya, Tokyo · ⛅ 18°C". */
+const stampSummaryOf = (entry: ClipEntry): string | null => {
+	if (!stampEnabled(settings) || !isEligible(entry)) return null;
+	const lookup = stampLookups.get(entry.id);
+	if (!lookup) return null;
+	if (lookup.pending) return '⏳ Looking up place & weather…';
+	const parts: string[] = [];
+	const { info } = lookup;
+	if (settings.stampShowLocation || settings.stampShowWeather) {
+		if (!info.location) parts.push('📍 No location');
+		else if (settings.stampShowLocation) parts.push(`📍 ${info.placeName ?? formatCoordinates(info.location)}`);
+	}
+	if (settings.stampShowWeather && info.location) {
+		parts.push(info.weather ? `${describeWeather(info.weather).icon} ${formatWeather(info.weather)}` : 'No weather data');
+	}
+	if (settings.stampShowTime && info.timeZone) parts.push(`🕒 ${info.timeZone}`);
+	return parts.length > 0 ? parts.join(' · ') : null;
 };
 
 const comparePaths = (a: ClipEntry, b: ClipEntry): number =>
@@ -733,10 +1014,38 @@ const drawGpsAtMidpoint = (
 	width: number,
 	height: number,
 	avoid: FrameRect | null = null,
-) => {
+): FrameRect | null => {
 	const input = previewGpsInput(settings.gpsMapPosition, settings.gpsMapSize, avoid);
-	if (!input) return;
-	new GpsMiniMap(input, width, height).draw(context, input.clipDuration / 2);
+	if (!input) return null;
+	const map = new GpsMiniMap(input, width, height);
+	map.draw(context, input.clipDuration / 2);
+	return map.frameRect;
+};
+
+/** Stamp of the first clip, or sample values before any clip has been looked up. */
+const drawStampPreview = (context: CanvasRenderingContext2D, width: number, height: number, avoid: (FrameRect | null)[]) => {
+	if (!stampEnabled(settings)) return;
+	const first = planOutput(sortedEntries().filter(isEligible)).clips[0];
+	const fromClip = first ? stampInputFor(first, null) : null;
+	const info = fromClip?.info;
+	const usable = Boolean(info?.placeName || info?.weather || (settings.stampShowTime && !settings.stampShowLocation && !settings.stampShowWeather));
+	const input: InfoStampInput = fromClip && usable
+		? fromClip
+		: {
+				showTime: settings.stampShowTime,
+				showLocation: settings.stampShowLocation,
+				showWeather: settings.stampShowWeather,
+				position: settings.stampPosition,
+				startTime: fromClip?.startTime ?? Date.now(),
+				info: {
+					timeZone: null,
+					placeName: 'Place where the clip was filmed',
+					location: null,
+					weather: { temperature: 24, code: 2, humidity: 60, windSpeed: 12 },
+				},
+				safeArea: safeAreaFor(settings),
+			};
+	new InfoStamp({ ...input, avoid }, width, height).draw(context, 0);
 };
 
 const updateOverlayPreviews = () => {
@@ -759,17 +1068,16 @@ const updateOverlayPreviews = () => {
 		const safeArea = safeAreaFor(merge);
 		const title = renderTitleOverlay(merge, outputWidth, outputHeight, safeArea);
 		if (title) outputContext.drawImage(title.canvas, title.x, title.y);
-		drawGpsAtMidpoint(
-			outputContext,
-			outputWidth,
-			outputHeight,
-			safeArea ? overlayRect(title, outputWidth, outputHeight) : null,
-		);
+		const titleRect = overlayRect(title, outputWidth, outputHeight);
+		const mapRect = drawGpsAtMidpoint(outputContext, outputWidth, outputHeight, safeArea ? titleRect : null);
+		drawStampPreview(outputContext, outputWidth, outputHeight, [titleRect, mapRect]);
 	}
 
-	ui.overlayPreviewNote.textContent = gpsTrack
-		? 'Shows the title style and the mini map at the route midpoint.'
-		: 'Shows the title style. Add a GPS file to preview the mini map here too.';
+	ui.overlayPreviewNote.textContent =
+		(gpsTrack
+			? 'Shows the title style and the mini map at the route midpoint.'
+			: 'Shows the title style. Add a GPS file to preview the mini map here too.') +
+		(stampEnabled(settings) ? ' The stamp shows the first clip (or sample values until it is looked up).' : '');
 	schedulePlayerUpdate();
 };
 
@@ -824,17 +1132,29 @@ const updatePlayer = () => {
 	const fit = outputFit(merge);
 	const safeArea = safeAreaFor(merge);
 	const title = renderTitleOverlay(merge, width, height, safeArea);
-	const gps = gpsInputsFor(clips, safeArea ? overlayRect(title, width, height) : null);
+	const titleRect = overlayRect(title, width, height);
+	const gps = gpsInputsFor(clips, safeArea ? titleRect : null);
+	const introCount = clips.filter((clip) => clip.intro).length;
+
+	// Same transition rules as the worker, so the preview shows exactly what will be encoded.
+	const transitionsFor = (clip: PlannedClip, index: number) => {
+		if (highlight) return segmentTransitions(merge.transition, index, clips.length, clip.seconds);
+		if (introCount > 0 && index <= introCount) {
+			return segmentTransitions(merge.introTransition, index, introCount + 1, clip.seconds);
+		}
+		return null;
+	};
 
 	const segments: PreviewSegment[] = clips.map((clip, index) => ({
-		id: clip.entry.id,
-		name: clip.entry.path,
+		id: clip.key,
+		name: clip.intro ? `${clip.entry.path} (intro)` : clip.entry.path,
 		file: clip.entry.file,
 		start: clip.segment?.start ?? 0,
 		seconds: clip.seconds,
-		transitions: highlight ? segmentTransitions(merge.transition, index, clips.length, clip.seconds) : null,
-		titleIntro: highlight && index === 0,
-		gps: gps.get(clip.entry.id) ?? null,
+		transitions: transitionsFor(clip, index),
+		titleIntro: (highlight || introCount > 0) && index === 0,
+		gps: gps.get(clip.key) ?? null,
+		stamp: stampInputFor(clip, titleRect),
 		seed: index * 7919 + 17,
 	}));
 
@@ -851,7 +1171,7 @@ const updatePlayer = () => {
 	const total = clips.reduce((sum, clip) => sum + clip.seconds, 0);
 	const shape = output.width > output.height ? 'landscape' : output.width < output.height ? 'vertical' : 'square';
 	ui.playerLabel.textContent =
-		`${highlight ? 'Highlight' : 'Full merge'} · ${merge.aspectRatio === 'auto' ? shape : `${merge.aspectRatio} ${shape}`} · ` +
+		`${highlight ? 'Highlight' : introCount > 0 ? 'Intro teaser + full merge' : 'Full merge'} · ${merge.aspectRatio === 'auto' ? shape : `${merge.aspectRatio} ${shape}`} · ` +
 		`${formatSize(output)} · ${formatPreviewTime(total)}`;
 };
 
@@ -868,6 +1188,41 @@ const statusLabel = (entry: ClipEntry): { text: string; className: string } => {
 	if (!entry.included) return { text: 'Excluded', className: 'pill-muted' };
 	if (!orientationMatches(entry)) return { text: 'Wrong orientation', className: 'pill-warn' };
 	return { text: 'Ready', className: 'pill-ok' };
+};
+
+const formatClipTime = (seconds: number): string =>
+	`${Math.floor(seconds / 60)}:${(seconds % 60).toFixed(1).padStart(4, '0')}`;
+
+/** Pill that says what voice removal did with a clip, so a missed voice is never a surprise. */
+const voiceLabel = (report: VoiceReport): { text: string; className: string; title: string } => {
+	if (report.status === 'removed') {
+		return {
+			text: `🔇 Voice removed · ${report.seconds.toFixed(1)}s`,
+			className: 'pill-ok',
+			title:
+				`Speech replaced by background sound in ${report.passages.length} passage${report.passages.length === 1 ? '' : 's'}: ` +
+				report.passages.map((passage) => `${formatClipTime(passage.start)}–${formatClipTime(passage.end)}`).join(', '),
+		};
+	}
+	if (report.status === 'not-detected') {
+		return {
+			text: '🎙 No voice detected · sound kept',
+			className: 'pill-warn',
+			title:
+				'No speech was found, so this clip keeps its original sound. If someone does talk in it, ' +
+				'try "Remove voices (strict)" or exclude the clip.',
+		};
+	}
+	if (report.status === 'no-audio') {
+		return report.message
+			? { text: '🔈 Audio not decodable · silent', className: 'pill-muted', title: report.message }
+			: { text: '🔈 No audio track', className: 'pill-muted', title: 'This clip has no sound to clean.' };
+	}
+	return {
+		text: '⚠ Voice removal failed · muted',
+		className: 'pill-bad',
+		title: `${report.message ?? 'Unknown error'}. The clip was muted so no speech leaks into the output.`,
+	};
 };
 
 const render = () => {
@@ -953,6 +1308,22 @@ const render = () => {
 		name.textContent = entry.path;
 		name.title = entry.path;
 		nameCell.append(name);
+		const stampSummary = stampSummaryOf(entry);
+		if (stampSummary) {
+			const meta = document.createElement('span');
+			meta.className = 'clip-meta';
+			meta.textContent = stampSummary;
+			meta.title = stampSummary;
+			nameCell.append(meta);
+		}
+		if (entry.voice) {
+			const voice = voiceLabel(entry.voice);
+			const voicePill = document.createElement('span');
+			voicePill.className = `pill ${voice.className} voice-pill`;
+			voicePill.textContent = voice.text;
+			voicePill.title = voice.title;
+			nameCell.append(voicePill);
+		}
 
 		const sizeCell = document.createElement('td');
 		sizeCell.textContent = formatBytes(entry.size);
@@ -1008,6 +1379,7 @@ const render = () => {
 	ui.clipCount.textContent = `${order} / ${entries.length}`;
 	updateSummary();
 	updateOverlayPreviews();
+	scheduleStampRefresh();
 };
 
 const updateSummary = () => {
@@ -1018,11 +1390,13 @@ const updateSummary = () => {
 	if (entries.length === 0) {
 		ui.mergeSummary.textContent = 'Nothing to merge yet.';
 		ui.highlightInfo.textContent = 'Choose a folder: every clip will get its own moment in the reel.';
+		ui.introInfo.textContent = settings.introEnabled ? 'Choose a folder: every clip gets a moment in the teaser.' : '';
 	} else if (eligible.length === 0) {
 		ui.mergeSummary.textContent = probing
 			? 'Reading video metadata…'
 			: isHighlight() ? 'No clip is selected.' : 'No clip matches the current orientation filter.';
 		ui.highlightInfo.textContent = '';
+		ui.introInfo.textContent = '';
 	} else if (isHighlight()) {
 		const merge = mergeSettings();
 		const { clips, highlight } = planOutput(eligible);
@@ -1048,6 +1422,8 @@ const updateSummary = () => {
 			` · ${settings.frameRate === 'auto' ? `auto ${formatFrameRate(resolvedFps)}` : formatFrameRate(resolvedFps)}` +
 			`${settings.stabilize === 'off' ? '' : ` · ${STABILIZER_LABELS[settings.stabilize]} stabilization`}` +
 			`${settings.faceBlur === 'off' ? '' : ` · ${FACE_BLUR_LABELS[settings.faceBlur]}`}` +
+			`${settings.voiceRemoval === 'off' ? '' : ` · ${VOICE_REMOVAL_LABELS[settings.voiceRemoval]}`}` +
+			`${stampEnabled(settings) ? ' · time/place/weather stamp' : ''}` +
 			`${gpsTrack ? ' · GPS mini map' : ''}` +
 			`${probing ? ' · still reading metadata…' : ''}`;
 		ui.highlightInfo.textContent =
@@ -1076,8 +1452,18 @@ const updateSummary = () => {
 		const reshaped = eligible.filter((entry) => isCropped(entry.probe?.width ?? 0, entry.probe?.height ?? 0, output)).length;
 		const cropped =
 			resolveFitMode(settings.resolution, settings.aspectRatio, settings.fit, keepWhole) === 'cover' ? reshaped : 0;
+		const { intro } = planOutput(eligible);
+		ui.introInfo.textContent = !settings.introEnabled
+			? ''
+			: intro
+				? `${eligible.length} moments × ${intro.secondsPerClip.toFixed(intro.secondsPerClip < 1 ? 2 : 1)}s = ` +
+					`${formatPreviewTime(intro.totalSeconds)} teaser (limit ${settings.introMaxSeconds}s), then the full ` +
+					`${formatDuration(totalSource)} video.` +
+					(intro.shortened ? ` Moments were shortened from ${settings.introClipSeconds}s so every clip is in.` : '')
+				: 'The teaser needs at least 2 clips.';
 		ui.mergeSummary.textContent =
-			`${eligible.length} clip${eligible.length === 1 ? '' : 's'} · merged length ≈ ${formatDuration(totalSource)}` +
+			`${eligible.length} clip${eligible.length === 1 ? '' : 's'} · merged length ≈ ${formatDuration(totalSource + (intro?.totalSeconds ?? 0))}` +
+			`${intro ? ` · opens with a ${formatPreviewTime(intro.totalSeconds)} intro teaser` : ''}` +
 			`${trimmed > 0 ? ` · ${trimmed} will be trimmed to ${settings.maxClipSeconds}s` : ''}` +
 			` · ${framesFollowFirstClip ? `auto ${formatSize(output)}` : formatSize(output)}` +
 			`${cropped > 0 ? ` · ${cropped} will be cropped to fit` : ''}` +
@@ -1085,6 +1471,8 @@ const updateSummary = () => {
 			` · ${settings.frameRate === 'auto' ? `auto ${formatFrameRate(resolvedFps)}` : formatFrameRate(resolvedFps)}` +
 			`${settings.stabilize === 'off' ? '' : ` · ${STABILIZER_LABELS[settings.stabilize]} stabilization`}` +
 			`${settings.faceBlur === 'off' ? '' : ` · ${FACE_BLUR_LABELS[settings.faceBlur]}`}` +
+			`${settings.voiceRemoval === 'off' ? '' : ` · ${VOICE_REMOVAL_LABELS[settings.voiceRemoval]}`}` +
+			`${stampEnabled(settings) ? ' · time/place/weather stamp' : ''}` +
 			`${gpsTrack ? ` · ${describeGpsMatches(eligible, gpsTrack)}` : ''}` +
 			`${probing ? ' · still reading metadata…' : ''}` +
 			(settings.sortKey === 'manual'
@@ -1201,6 +1589,7 @@ const addFiles = (files: { file: File; path: string }[]) => {
 		status: 'pending' as ClipStatus,
 		note: '',
 		included: true,
+		voice: null,
 	}));
 	render();
 	void probeAll();
@@ -1288,12 +1677,23 @@ const setBusy = (busy: boolean) => {
 		ui.highlightPick,
 		ui.highlightFraming,
 		ui.transition,
+		ui.introEnabled,
+		ui.introSeconds,
+		ui.introMax,
+		ui.introPick,
+		ui.introTransition,
 		ui.resolution,
 		ui.aspectRatio,
 		ui.frameRate,
 		ui.acceleration,
 		ui.stabilize,
 		ui.faceBlur,
+		ui.voiceRemoval,
+		ui.stampTime,
+		ui.stampLocation,
+		ui.stampWeather,
+		ui.stampAll,
+		ui.stampPosition,
 		ui.gpsFile,
 		ui.gpsClear,
 		ui.gpsPosition,
@@ -1503,13 +1903,28 @@ const startMerge = async () => {
 		ui.download.classList.add('hidden');
 		ui.openOutput.classList.add('hidden');
 		const highlight = isHighlight();
-		const { clips, highlight: highlightPlan } = planOutput(eligible);
+		const { clips, highlight: highlightPlan, intro: introPlan } = planOutput(eligible);
 		if (clips.length === 0) {
 			addLog('Nothing to render - none of the selected clips has a readable length.', 'warn');
 			return;
 		}
 		outputFileName = `${highlight ? 'highlight' : 'merged'}-${timestampSlug()}.mp4`;
 		generatedOutputs.add(outputFileName);
+
+		if (stampEnabled(settings)) {
+			ui.start.disabled = true;
+			addLog('Looking up place names and weather for the stamp…');
+			await refreshStampInfo(clips);
+			const fullClips = clips.filter((clip) => !clip.intro);
+			const located = fullClips.filter((clip) => stampLookups.get(clip.entry.id)?.info.location).length;
+			if ((settings.stampShowLocation || settings.stampShowWeather) && located < fullClips.length) {
+				addLog(
+					`${fullClips.length - located} clip${fullClips.length - located === 1 ? ' has' : 's have'} no location, so the stamp ` +
+						'shows only what is known for them.',
+					'warn',
+				);
+			}
+		}
 
 		const output = await createOutputTarget(outputFileName);
 		if (!output) return;
@@ -1520,12 +1935,13 @@ const startMerge = async () => {
 		// The preview decodes the same files; pausing it leaves the decoders to the render.
 		player.pause();
 
-		const items: MergeItem[] = clips.map(({ entry, segment, seconds }) => {
+		const items: MergeItem[] = clips.map(({ entry, key, intro, segment, seconds }) => {
 			entry.status = 'encoding';
 			entry.note = '';
+			entry.voice = null;
 			return {
-				id: entry.id,
-				name: entry.path,
+				id: key,
+				name: intro ? `${entry.path} (intro)` : entry.path,
 				file: entry.file,
 				plannedSeconds: seconds,
 				sourceFrameRate: entry.probe?.frameRate ?? null,
@@ -1533,6 +1949,8 @@ const startMerge = async () => {
 				recordedAtSource: createdAtSourceOf(entry),
 				recordedLocation: entry.probe?.location ?? null,
 				segment,
+				stamp: stampEnabled(settings) ? stampLookups.get(entry.id)?.info ?? null : null,
+				intro,
 			};
 		});
 
@@ -1548,12 +1966,40 @@ const startMerge = async () => {
 						: ''),
 			);
 		} else {
-			addLog(`Merging ${items.length} clip${items.length === 1 ? '' : 's'} → ${output.where}`);
+			const clipCount = clips.length - (introPlan ? clips.filter((clip) => clip.intro).length : 0);
+			addLog(
+				`Merging ${clipCount} clip${clipCount === 1 ? '' : 's'}` +
+					(introPlan ? ` after a ${formatPreviewTime(introPlan.totalSeconds)} intro teaser` : '') +
+					` → ${output.where}`,
+			);
 		}
 		send({ type: 'merge', request: { items, settings: mergeSettings(), target: output.target, gpsTrack } });
 	} finally {
 		starting = false;
 		updateSummary();
+	}
+};
+
+/** End-of-render summary: which clips had their voices removed and which were left as recorded. */
+const reportVoiceRemoval = () => {
+	if (settings.voiceRemoval === 'off') return;
+	const done = entries.filter((entry) => entry.status === 'merged' && entry.voice);
+	const named = (list: ClipEntry[]) => list.map((entry) => `"${entry.path}"`).join(', ');
+	const removed = done.filter((entry) => entry.voice?.status === 'removed');
+	const missed = done.filter((entry) => entry.voice?.status === 'not-detected');
+	const failed = done.filter((entry) => entry.voice?.status === 'failed');
+	if (removed.length > 0) {
+		addLog(`Voice removed in ${removed.length} clip${removed.length === 1 ? '' : 's'}: ${named(removed)}.`, 'ok');
+	}
+	if (missed.length > 0) {
+		addLog(
+			`No voice detected in ${missed.length} clip${missed.length === 1 ? '' : 's'}, so ${missed.length === 1 ? 'its' : 'their'} ` +
+				`sound was NOT changed: ${named(missed)}. Check them, or use the strict mode.`,
+			'warn',
+		);
+	}
+	if (failed.length > 0) {
+		addLog(`Voice removal failed and the sound was muted in: ${named(failed)}.`, 'error');
 	}
 };
 
@@ -1563,6 +2009,7 @@ const finishMerge = (discardResults = false) => {
 		if (entry.status === 'encoding' || (discardResults && entry.status === 'merged')) {
 			entry.status = entry.probe?.ok ? 'ready' : 'unreadable';
 			entry.note = '';
+			entry.voice = null;
 		}
 	}
 	render();
@@ -1593,7 +2040,8 @@ function handleWorkerMessage(event: MessageEvent<WorkerOutMessage>) {
 			showProgress(message.progress);
 			for (const entry of entries) {
 				if (entry.status === 'encoding') {
-					const isCurrent = entry.path === message.progress.currentName;
+					const name = message.progress.currentName;
+					const isCurrent = entry.path === name || `${entry.path} (intro)` === name;
 					const row = ui.clipRows.querySelector<HTMLTableRowElement>(`tr[data-id="${entry.id}"]`);
 					row?.classList.toggle('active', isCurrent);
 				}
@@ -1604,6 +2052,7 @@ function handleWorkerMessage(event: MessageEvent<WorkerOutMessage>) {
 			if (entry) {
 				entry.status = 'merged';
 				entry.note = `Encoded ${formatDuration(message.encodedSeconds)}`;
+				entry.voice = message.voice;
 			}
 			render();
 			break;
@@ -1629,6 +2078,7 @@ function handleWorkerMessage(event: MessageEvent<WorkerOutMessage>) {
 			ui.progressCurrent.textContent = 'Finished';
 			ui.progressEta.textContent = '';
 			ui.statBytes.textContent = formatBytes(message.bytes);
+			reportVoiceRemoval();
 			finishMerge();
 			break;
 		}
@@ -1740,12 +2190,22 @@ for (const control of [
 	ui.highlightPick,
 	ui.highlightFraming,
 	ui.transition,
+	ui.introEnabled,
+	ui.introSeconds,
+	ui.introMax,
+	ui.introPick,
+	ui.introTransition,
 	ui.resolution,
 	ui.aspectRatio,
 	ui.frameRate,
 	ui.acceleration,
 	ui.stabilize,
 	ui.faceBlur,
+	ui.voiceRemoval,
+	ui.stampTime,
+	ui.stampLocation,
+	ui.stampWeather,
+	ui.stampPosition,
 	ui.gpsPosition,
 	ui.gpsSize,
 	ui.gpsBackground,
@@ -1764,6 +2224,8 @@ for (const control of [
 		// Show the values that are actually used, e.g. after an out-of-range entry was clamped.
 		ui.highlightSeconds.value = String(settings.highlightClipSeconds);
 		ui.highlightMax.value = String(settings.highlightMaxSeconds);
+		ui.introSeconds.value = String(settings.introClipSeconds);
+		ui.introMax.value = String(settings.introMaxSeconds);
 		applyModeState();
 		render();
 	});
@@ -1900,6 +2362,15 @@ ui.gpsClear.addEventListener('click', () => {
 	ui.gpsStatus.textContent = 'GPX, KML, GeoJSON or CSV';
 	ui.gpsClear.classList.add('hidden');
 	addLog('GPS mini map removed.');
+	render();
+});
+
+ui.stampAll.addEventListener('click', () => {
+	const all = settings.stampShowTime && settings.stampShowLocation && settings.stampShowWeather;
+	ui.stampTime.checked = !all;
+	ui.stampLocation.checked = !all;
+	ui.stampWeather.checked = !all;
+	readSettingsFromForm();
 	render();
 });
 
@@ -2225,6 +2696,8 @@ void cleanupTemporaryOutputs();
 			status: entry.status,
 			note: entry.note,
 			hasThumbnail: Boolean(entry.thumbnailUrl),
+			voice: entry.voice,
+			stamp: stampLookups.get(entry.id)?.info ?? null,
 			// The thumbnail Blob is dropped so the state stays structured-clone friendly for tests.
 			probe: entry.probe ? { ...entry.probe, thumbnail: null } : null,
 		})),

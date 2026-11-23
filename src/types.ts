@@ -46,6 +46,44 @@ export type TextStyle = 'classic' | 'bold' | 'caption' | 'neon' | 'meme' | 'pop'
 export type GpsMapPosition = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
 export type GpsMapBackground = 'plain' | 'map';
 export type GpsInfoItem = 'altitude' | 'distance' | 'date-time' | 'speed' | 'coordinates';
+/**
+ * Removes people talking near the camera and keeps the background sound. `auto` cleans the speech
+ * it detects; `strict` is more sensitive and leaves wider margins around each passage.
+ */
+export type VoiceRemovalSetting = 'off' | 'auto' | 'strict';
+export type InfoStampPosition = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
+
+/** Weather at the place and hour a clip was recorded. */
+export interface WeatherInfo {
+	/** °C */
+	temperature: number;
+	/** WMO weather interpretation code. */
+	code: number;
+	/** Percent, or null when not reported. */
+	humidity: number | null;
+	/** km/h, or null when not reported. */
+	windSpeed: number | null;
+}
+
+/** What the time / location / weather stamp shows for one clip; resolved before rendering. */
+export interface ClipStampInfo {
+	/** IANA time zone of the recording place, or null to use this device's zone. */
+	timeZone: string | null;
+	/** Human-readable place, e.g. "Shibuya, Tokyo, Japan", or null when unknown. */
+	placeName: string | null;
+	location: GeoPoint | null;
+	weather: WeatherInfo | null;
+}
+
+/** Outcome of voice removal for one clip, shown next to the clip so nothing is left to guesswork. */
+export interface VoiceReport {
+	status: 'removed' | 'not-detected' | 'no-audio' | 'failed';
+	/** Seconds of the clip that were cleaned. */
+	seconds: number;
+	/** Cleaned passages, in seconds from the start of the clip's used part. */
+	passages: { start: number; end: number }[];
+	message?: string;
+}
 
 export interface GpsPoint {
 	latitude: number;
@@ -115,6 +153,11 @@ export interface MergeSettings {
 	frameRate: FrameRateSetting;
 	stabilize: StabilizerSetting;
 	faceBlur: FaceBlurSetting;
+	voiceRemoval: VoiceRemovalSetting;
+	stampShowTime: boolean;
+	stampShowLocation: boolean;
+	stampShowWeather: boolean;
+	stampPosition: InfoStampPosition;
 	includeAudio: boolean;
 	preferHardware: boolean;
 	accelerationMode: AccelerationMode;
@@ -146,6 +189,13 @@ export interface MergeSettings {
 	highlightPick: HighlightPick;
 	highlightFraming: HighlightFraming;
 	transition: TransitionStyle;
+	/** Full merge only: open with a quick teaser of every clip before the full video starts. */
+	introEnabled: boolean;
+	/** Seconds taken from each clip for the teaser; shortened automatically to fit `introMaxSeconds`. */
+	introClipSeconds: number;
+	introMaxSeconds: number;
+	introPick: HighlightPick;
+	introTransition: TransitionStyle;
 }
 
 /** The part of a clip that ends up in a highlight reel. */
@@ -175,6 +225,10 @@ export interface MergeItem {
 	recordedLocation: RecordedLocation | null;
 	/** Highlight segment to cut from the clip, or null to use it from the start (merge mode). */
 	segment: ClipSegment | null;
+	/** Place, time zone and weather for the info stamp, or null when the stamp is off. */
+	stamp: ClipStampInfo | null;
+	/** Part of the intro teaser that opens a full merge (the clip appears again, in full, later). */
+	intro: boolean;
 }
 
 export type MergeTarget =
@@ -213,7 +267,7 @@ export type WorkerOutMessage =
 	| { type: 'log'; level: 'info' | 'warn' | 'error'; message: string }
 	| { type: 'started'; videoCodec: string; audioCodec: string | null; width: number; height: number; frameRate: number }
 	| { type: 'progress'; progress: MergeProgress }
-	| { type: 'item-done'; id: string; encodedSeconds: number }
+	| { type: 'item-done'; id: string; encodedSeconds: number; voice: VoiceReport | null }
 	| { type: 'item-failed'; id: string; error: string }
 	| { type: 'done'; buffer: ArrayBuffer | null; bytes: number; durationSeconds: number; elapsedMs: number }
 	| { type: 'canceled' }

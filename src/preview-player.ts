@@ -16,6 +16,7 @@ import {
 } from './lib/effects';
 import { formatDuration } from './lib/format';
 import { GpsMiniMap, type GpsOverlayInput } from './lib/gps-map';
+import { InfoStamp, type InfoStampInput } from './lib/info-stamp';
 import type { SafeArea } from './lib/safe-area';
 import type { FitMode } from './types';
 
@@ -29,6 +30,7 @@ export interface PreviewSegment {
 	transitions: SegmentTransitions | null;
 	titleIntro: boolean;
 	gps: GpsOverlayInput | null;
+	stamp: InfoStampInput | null;
 	seed: number;
 }
 
@@ -116,6 +118,7 @@ export class PreviewPlayer {
 	private showSafeArea = false;
 	private backdrop: BlurredBackdrop | null = null;
 	private readonly gpsMaps = new Map<string, GpsMiniMap>();
+	private readonly stamps = new Map<string, InfoStamp>();
 	private readonly urls = new Map<File, string>();
 
 	constructor(
@@ -163,6 +166,7 @@ export class PreviewPlayer {
 			this.composition.height !== composition.height;
 		this.composition = composition;
 		this.gpsMaps.clear();
+		this.stamps.clear();
 
 		if (sizeChanged && composition) {
 			// Resizing clears the canvas, so there is no previous picture left to hold on to.
@@ -454,6 +458,22 @@ export class PreviewPlayer {
 		return map;
 	}
 
+	private stampFor(segment: PreviewSegment): InfoStamp | null {
+		if (!segment.stamp || !this.composition) return null;
+		let stamp = this.stamps.get(segment.id);
+		if (!stamp) {
+			const { width, height } = this.composition;
+			const gps = this.gpsMapFor(segment);
+			stamp = new InfoStamp(
+				{ ...segment.stamp, avoid: [...(segment.stamp.avoid ?? []), ...(gps ? [gps.frameRect] : [])] },
+				width,
+				height,
+			);
+			this.stamps.set(segment.id, stamp);
+		}
+		return stamp;
+	}
+
 	private drawMessage(lines: string[]): void {
 		const { ctx, canvas } = this;
 		const size = Math.max(12, Math.round(Math.min(canvas.width, canvas.height) * 0.045));
@@ -522,6 +542,7 @@ export class PreviewPlayer {
 			drawTitle(ctx, composition.title.canvas, composition.title.x, composition.title.y, intro);
 		}
 		this.gpsMapFor(segment)?.draw(ctx, local);
+		this.stampFor(segment)?.draw(ctx, local);
 		if (this.showSafeArea && composition.safeArea) this.drawSafeArea(composition.safeArea);
 	}
 

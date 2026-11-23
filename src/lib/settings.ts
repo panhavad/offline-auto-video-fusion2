@@ -9,6 +9,7 @@ import type {
 	HighlightFormat,
 	HighlightFraming,
 	HighlightPick,
+	InfoStampPosition,
 	MergeSettings,
 	OutputMode,
 	ResolutionPreset,
@@ -18,13 +19,18 @@ import type {
 	TextStyle,
 	TitlePosition,
 	TransitionStyle,
+	VoiceRemovalSetting,
 } from '../types';
 import { DEFAULT_GPS_MATCH_TOLERANCE_MINUTES, GPS_MATCH_TOLERANCE_OPTIONS } from './gps-match';
 import {
 	DEFAULT_HIGHLIGHT_CLIP_SECONDS,
 	DEFAULT_HIGHLIGHT_MAX_SECONDS,
+	DEFAULT_INTRO_CLIP_SECONDS,
+	DEFAULT_INTRO_MAX_SECONDS,
 	HIGHLIGHT_CLIP_SECONDS_RANGE,
 	HIGHLIGHT_MAX_SECONDS_RANGE,
+	INTRO_CLIP_SECONDS_RANGE,
+	INTRO_MAX_SECONDS_RANGE,
 } from './highlight';
 
 const STORAGE_KEY = 'auto-video-fusion:settings:v1';
@@ -36,6 +42,8 @@ const ASPECT_RATIOS: AspectRatioSetting[] = ['auto', '16:9', '9:16', '4:3', '3:4
 const STABILIZER_SETTINGS: StabilizerSetting[] = ['off', 'light', 'standard', 'strong'];
 
 const FACE_BLUR_SETTINGS: FaceBlurSetting[] = ['off', 'blur', 'strong', 'pixelate'];
+const VOICE_REMOVAL_SETTINGS: VoiceRemovalSetting[] = ['off', 'auto', 'strict'];
+const STAMP_POSITIONS: InfoStampPosition[] = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
 
 const ACCELERATION_MODES: AccelerationMode[] = ['auto', 'max', 'balanced', 'safe'];
 const GPS_MAP_POSITIONS: GpsMapPosition[] = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
@@ -78,6 +86,12 @@ export const sanitizeHighlightClipSeconds = (value: unknown): number =>
 
 export const sanitizeHighlightMaxSeconds = (value: unknown): number =>
 	Math.round(clampNumber(value, HIGHLIGHT_MAX_SECONDS_RANGE, DEFAULT_HIGHLIGHT_MAX_SECONDS));
+
+export const sanitizeIntroClipSeconds = (value: unknown): number =>
+	Math.round(clampNumber(value, INTRO_CLIP_SECONDS_RANGE, DEFAULT_INTRO_CLIP_SECONDS) * 10) / 10;
+
+export const sanitizeIntroMaxSeconds = (value: unknown): number =>
+	Math.round(clampNumber(value, INTRO_MAX_SECONDS_RANGE, DEFAULT_INTRO_MAX_SECONDS));
 
 const sanitizeFrameRate = (value: unknown): FrameRateSetting => {
 	if (value === 'auto') return 'auto';
@@ -190,6 +204,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
 	frameRate: 'auto',
 	stabilize: 'off',
 	faceBlur: 'off',
+	voiceRemoval: 'off',
+	stampShowTime: false,
+	stampShowLocation: false,
+	stampShowWeather: false,
+	stampPosition: 'top-left',
 	includeAudio: true,
 	preferHardware: true,
 	accelerationMode: 'auto',
@@ -212,6 +231,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
 	highlightPick: 'middle',
 	highlightFraming: 'blur',
 	transition: 'mix',
+	introEnabled: false,
+	introClipSeconds: DEFAULT_INTRO_CLIP_SECONDS,
+	introMaxSeconds: DEFAULT_INTRO_MAX_SECONDS,
+	introPick: 'middle',
+	introTransition: 'mix',
 	sortKey: 'name',
 	sortDirection: 'asc',
 	recursive: false,
@@ -234,6 +258,11 @@ export const loadSettings = (): AppSettings => {
 			frameRate: sanitizeFrameRate(parsed.frameRate),
 			stabilize: sanitizeStabilizer(parsed.stabilize),
 			faceBlur: sanitizeFaceBlur(parsed.faceBlur),
+			voiceRemoval: oneOf(VOICE_REMOVAL_SETTINGS, parsed.voiceRemoval, DEFAULT_SETTINGS.voiceRemoval),
+			stampShowTime: parsed.stampShowTime === true,
+			stampShowLocation: parsed.stampShowLocation === true,
+			stampShowWeather: parsed.stampShowWeather === true,
+			stampPosition: oneOf(STAMP_POSITIONS, parsed.stampPosition, DEFAULT_SETTINGS.stampPosition),
 			includeAudio: DEFAULT_SETTINGS.includeAudio,
 			preferHardware: DEFAULT_SETTINGS.preferHardware,
 			accelerationMode: sanitizeAcceleration(parsed.accelerationMode),
@@ -261,6 +290,11 @@ export const loadSettings = (): AppSettings => {
 			highlightPick: oneOf(HIGHLIGHT_PICKS, parsed.highlightPick, DEFAULT_SETTINGS.highlightPick),
 			highlightFraming: oneOf(HIGHLIGHT_FRAMINGS, parsed.highlightFraming, DEFAULT_SETTINGS.highlightFraming),
 			transition: oneOf(TRANSITIONS, parsed.transition, DEFAULT_SETTINGS.transition),
+			introEnabled: parsed.introEnabled === true,
+			introClipSeconds: sanitizeIntroClipSeconds(parsed.introClipSeconds),
+			introMaxSeconds: sanitizeIntroMaxSeconds(parsed.introMaxSeconds),
+			introPick: oneOf(HIGHLIGHT_PICKS, parsed.introPick, DEFAULT_SETTINGS.introPick),
+			introTransition: oneOf(TRANSITIONS, parsed.introTransition, DEFAULT_SETTINGS.introTransition),
 		};
 	} catch {
 		return { ...DEFAULT_SETTINGS, gpsInfoOrder: [...DEFAULT_SETTINGS.gpsInfoOrder] };

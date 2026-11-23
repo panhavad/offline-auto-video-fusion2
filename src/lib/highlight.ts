@@ -4,6 +4,11 @@ export const DEFAULT_HIGHLIGHT_CLIP_SECONDS = 2;
 export const DEFAULT_HIGHLIGHT_MAX_SECONDS = 30;
 export const HIGHLIGHT_CLIP_SECONDS_RANGE = { min: 0.5, max: 10 } as const;
 export const HIGHLIGHT_MAX_SECONDS_RANGE = { min: 5, max: 180 } as const;
+/** The intro teaser of a full merge is a short appetiser, so it is kept tighter than a reel. */
+export const DEFAULT_INTRO_CLIP_SECONDS = 1.5;
+export const DEFAULT_INTRO_MAX_SECONDS = 15;
+export const INTRO_CLIP_SECONDS_RANGE = { min: 0.5, max: 5 } as const;
+export const INTRO_MAX_SECONDS_RANGE = { min: 3, max: 60 } as const;
 /** Social platforms re-encode anything above 1080p, so larger sources are scaled down to it. */
 export const HIGHLIGHT_MAX_SHORT_EDGE = 1080;
 

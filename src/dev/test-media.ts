@@ -19,6 +19,7 @@ import {
 	getFirstEncodableAudioCodec,
 	getFirstEncodableVideoCodec,
 	type AudioCodec,
+	type MetadataTags,
 	type VideoCodec,
 } from 'mediabunny';
 
@@ -39,6 +40,10 @@ export interface TestVideoOptions {
 	audioSampleRate?: number;
 	/** Forces a specific audio codec for the generated track. */
 	audioCodec?: AudioCodec;
+	/** Planar audio (one array per channel, at `audioSampleRate`) used instead of the test tone. */
+	audioData?: Float32Array[];
+	/** Container metadata, e.g. a recording date or a raw `©xyz` location tag. */
+	metadata?: MetadataTags;
 }
 
 export async function makeTestVideo(options: TestVideoOptions): Promise<File> {
@@ -76,6 +81,7 @@ export async function makeTestVideo(options: TestVideoOptions): Promise<File> {
 		}
 	}
 
+	if (options.metadata) output.setMetadataTags(options.metadata);
 	await output.start();
 
 	const frames = Math.round(seconds * frameRate);
@@ -94,9 +100,11 @@ export async function makeTestVideo(options: TestVideoOptions): Promise<File> {
 			const frameCount = Math.round(Math.min(chunkSeconds, seconds - time) * audioSampleRate);
 			const data = new Float32Array(frameCount * audioChannels);
 			for (let i = 0; i < frameCount; i++) {
+				const offset = Math.round(time * audioSampleRate) + i;
 				const value = Math.sin(2 * Math.PI * 440 * (time + i / audioSampleRate)) * 0.2;
 				for (let channel = 0; channel < audioChannels; channel++) {
-					data[channel * frameCount + i] = value;
+					const custom = options.audioData?.[Math.min(channel, options.audioData.length - 1)];
+					data[channel * frameCount + i] = custom ? custom[offset] ?? 0 : value;
 				}
 			}
 			const sample = new AudioSample({

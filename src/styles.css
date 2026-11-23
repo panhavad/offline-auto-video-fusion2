@@ -455,6 +455,47 @@ main {
 	width: 8ch;
 }
 
+.stamp-controls {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.stamp-checks {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 16px;
+}
+
+.stamp-checks .btn {
+	padding: 3px 10px;
+	font-size: 0.8rem;
+}
+
+.field-stamp-position select {
+	width: max-content;
+}
+
+/* Per-clip details under the file name: voice removal result and stamp contents. */
+.clip-meta {
+	display: block;
+	max-width: 280px;
+	margin-top: 2px;
+	overflow: hidden;
+	color: var(--muted);
+	font-size: 0.74rem;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* Voice removal result, shown under the file name so the status column stays narrow. */
+.voice-pill {
+	margin-top: 4px;
+	padding: 1px 8px;
+	font-size: 0.72rem;
+}
+
 .field-gps-rotation,
 .field-gps-opacity,
 .field-gps-tolerance {
@@ -710,8 +751,23 @@ main {
 }
 
 .field-highlight-seconds input,
-.field-highlight-max input {
+.field-highlight-max input,
+#intro-seconds,
+#intro-max {
 	width: 9ch;
+}
+
+.intro-controls {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	padding: 10px 12px;
+	border: 1px solid var(--line);
+	border-radius: var(--radius);
+}
+
+.intro-toggle {
+	font-size: 0.9rem;
 }
 
 .player-block {

@@ -50,6 +50,8 @@ import { AUDIO_CHANNELS, AUDIO_SAMPLE_RATE, AudioNormalizer } from '../lib/audio
 import { formatFrameRate, resolveFrameRate } from '../lib/framerate';
 import { describeHardware, describePlan, detectHardware, planPipeline, type PipelinePlan } from '../lib/hardware';
 import { renderTitleOverlay } from '../lib/title-overlay';
+import { stampEnabled } from '../lib/info-stamp';
+import { VOICE_REMOVAL_LABELS } from '../lib/voice-removal';
 import { overlayRect, safeAreaFor } from '../lib/safe-area';
 import { TRANSITION_LABELS, segmentTransitions } from '../lib/effects';
 import {
@@ -527,6 +529,8 @@ async function runMerge(request: MergeRequest): Promise<void> {
 		} = await pickVideoCodec(requestedSize, quality, settings.preferHardware);
 
 		const highlight = settings.outputMode === 'highlight';
+		// A full merge may open with a teaser; those items come first and are cut like a reel.
+		const introCount = highlight ? 0 : items.filter((item) => item.intro).length;
 		const safeArea = safeAreaFor(settings);
 		const overlay = renderTitleOverlay(settings, width, height, safeArea);
 		// In a highlight the mini map steps aside for the title instead of covering it.
@@ -596,6 +600,12 @@ async function runMerge(request: MergeRequest): Promise<void> {
 				`${audioCodec ? ` + ${audioCodec.toUpperCase()} audio` : ' (no audio)'}.`,
 		);
 		log(`Machine: ${describeHardware(profile)}.`);
+		if (settings.voiceRemoval !== 'off' && audioCodec) {
+			log(
+				`${VOICE_REMOVAL_LABELS[settings.voiceRemoval]}: speech is detected on this device and replaced by the ` +
+					"clip's own background sound; each clip reports whether a voice was found.",
+			);
+		}
 		const forcedFrame = [
 			settings.aspectRatio === 'auto' ? null : `${settings.aspectRatio} aspect ratio`,
 			settings.resolution === 'auto' ? null : `${settings.resolution}p`,
@@ -618,6 +628,12 @@ async function runMerge(request: MergeRequest): Promise<void> {
 			log(
 				`Highlight reel: ${items.length} clip${items.length === 1 ? '' : 's'}, up to ${longest.toFixed(2)}s each, ` +
 					`${reelSeconds.toFixed(1)}s in total; transitions: ${TRANSITION_LABELS[settings.transition]}.`,
+			);
+		} else if (introCount > 0) {
+			const introSeconds = items.filter((item) => item.intro).reduce((sum, item) => sum + item.plannedSeconds, 0);
+			log(
+				`Intro teaser: ${introCount} moment${introCount === 1 ? '' : 's'} (${introSeconds.toFixed(1)}s, ` +
+					`${TRANSITION_LABELS[settings.introTransition]}), then the full video.`,
 			);
 		}
 		if (settings.frameRate === 'auto') {
@@ -667,6 +683,8 @@ async function runMerge(request: MergeRequest): Promise<void> {
 					);
 				}
 				for (const item of items) {
+					// The teaser repeats clips that are listed again in full; report each clip once.
+					if (item.intro) continue;
 					const match = gpsPlan.matches.get(item.id);
 					if (!match) continue;
 					const when = item.recordedAt === null ? 'no time' : new Date(item.recordedAt).toLocaleString();
@@ -795,14 +813,19 @@ async function runMerge(request: MergeRequest): Promise<void> {
 				preferHardware: plan.preferHardware,
 				stabilize: settings.stabilize,
 				faceBlur: settings.faceBlur,
+				voiceRemoval: settings.voiceRemoval,
 				blurredBackdrop: highlight && fit === 'contain',
 				transitions: highlight
 					? segmentTransitions(settings.transition, index, items.length, item.plannedSeconds)
-					: null,
+					: introCount > 0 && index <= introCount
+						? // Counting the first full clip as one more segment carries the teaser's last cut
+							// into the start of the full video instead of ending on a hard cut.
+							segmentTransitions(settings.introTransition, index, introCount + 1, item.plannedSeconds)
+						: null,
 				effectSeed: index * 7919 + 17,
-				titleIntro: highlight && index === 0,
-				audioFadeSeconds: highlight ? HIGHLIGHT_AUDIO_FADE_SECONDS : 0,
-				exactLength: highlight,
+				titleIntro: (highlight || introCount > 0) && index === 0,
+				audioFadeSeconds: highlight || item.intro ? HIGHLIGHT_AUDIO_FADE_SECONDS : 0,
+				exactLength: highlight || item.intro,
 				gps: gpsTrack
 					? {
 							points: gpsTrack.points,
@@ -823,6 +846,18 @@ async function runMerge(request: MergeRequest): Promise<void> {
 							showDateTime: settings.gpsShowDateTime,
 							safeArea,
 							avoid: titleArea,
+						}
+					: null,
+				stamp: stampEnabled(settings)
+					? {
+							showTime: settings.stampShowTime,
+							showLocation: settings.stampShowLocation,
+							showWeather: settings.stampShowWeather,
+							position: settings.stampPosition,
+							startTime: shift(item.recordedAt),
+							info: item.stamp,
+							safeArea,
+							avoid: [overlayRect(overlay, width, height)],
 						}
 					: null,
 				// Every lane composites on its own canvas, so each needs its own copy of the overlay.
@@ -929,7 +964,7 @@ async function runMerge(request: MergeRequest): Promise<void> {
 
 					timelineCursor = clipEnd;
 					completedSeconds += Math.min(item.plannedSeconds, clipEnd - clipStart);
-					post({ type: 'item-done', id: item.id, encodedSeconds: clipEnd - clipStart });
+					post({ type: 'item-done', id: item.id, encodedSeconds: clipEnd - clipStart, voice: clipResult.voice });
 					reportProgress(index + 1, item.name, 0, true);
 				} else {
 					// Keep the audio and video timelines aligned even when a clip drops out, and keep
