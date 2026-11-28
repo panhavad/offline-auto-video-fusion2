@@ -125,10 +125,16 @@ only `server/`, `dist/` and the report.
 - **Account menu** (top right of the app): take the tour again, change your password (other
   sessions are signed out), open *Administration* (administrators only), go to the home page,
   sign out.
-- **Administration** (dialog inside the app): switch the landing page on or off; add users with an
-  initial password and role; promote or demote; reset passwords (signs that user out everywhere);
-  delete users. The last administrator can neither be demoted nor deleted, and nobody can delete
-  their own account.
+- **Administration** (dialog inside the app): require sign-in or make the tool free to use; switch
+  the landing page on or off; add users with an initial password and role; promote or demote; reset
+  passwords (signs that user out everywhere); delete users. The last administrator can neither be
+  demoted nor deleted, and nobody can delete their own account.
+- **Free to use (no sign-in).** Under *Administration → Access*, turn off *Require sign-in to use
+  the app* and anyone can open `/app/` without an account. Visitors appear as **Guest** (their tour
+  progress is kept on their own device), the landing page offers *Start now - no account needed*,
+  and the sign-in page says sign-in is optional. Administration, user management and every account
+  endpoint still require a signed-in administrator. Sign-in stays **required by default**, and older
+  data files keep requiring it.
 - **Offline.** When the server cannot be reached at all, the cached app keeps working for the
   account that last signed in on that browser, exactly like the tool worked offline before.
 
@@ -140,8 +146,9 @@ only `server/`, `dist/` and the report.
 
 `/` is a public landing page that introduces the tool and links to sign-in (or straight into the
 app when the visitor is already signed in). It is **enabled by default**. An administrator can turn
-it off under *Administration → Landing page*; the site root then redirects to `/login/`, or to
-`/app/` for signed-in users. The setting is stored on the server and takes effect immediately.
+it off under *Administration → Landing page*; the site root then redirects to `/app/` when the
+visitor is signed in or the app is free to use, and to `/login/` otherwise. The setting is stored
+on the server and takes effect immediately.
 
 ![Landing page](docs/screenshots/06-landing-page.png)
 
@@ -295,23 +302,23 @@ flowchart TD
     I --> O[Redirect to /app/]
 ```
 
-**Page gate and landing page switch**
+**Page gate, sign-in requirement and landing page switch**
 
 ```mermaid
 flowchart TD
     A[Top-level navigation] --> B{Path}
     B -- "/" --> C{Landing page enabled?}
     C -- yes --> D[Serve landing page]
-    C -- no --> E{Signed in?}
+    C -- no --> E{Signed in, or app<br/>free to use?}
     E -- yes --> F[302 app/]
     E -- no --> G[302 login/]
-    B -- "/app/" --> H{Signed in?}
-    H -- yes --> I[Serve app]
+    B -- "/app/" --> H{Signed in, or app<br/>free to use?}
+    H -- yes --> I[Serve app<br/>signed-in user or Guest]
     H -- no --> J[302 ../login/]
     B -- "/login/" --> K{Signed in?}
     K -- yes --> L[302 ../app/]
     K -- no --> M[Serve sign-in]
-    N[Admin toggles switch] --> O[PUT /api/admin/settings] --> P[(store.json)] --> C
+    N[Admin toggles a switch] --> O[PUT /api/admin/settings<br/>landingPageEnabled / signInRequired] --> P[(store.json)] --> C & E & H
 ```
 
 **Onboarding tour**
@@ -398,7 +405,7 @@ runtime image cannot be built unless it passes. The suite in
 | Brute force | attempts counted before the password check (no parallel bypass); per-account and per-address limits (`429` + `Retry-After`), setup code throttled; only the proxy-appended `X-Forwarded-For` entry (or `CF-Connecting-IP` in `cloudflare` mode) is trusted | lockout, password spraying, parallel guesses, spoofed forwarding headers |
 | User enumeration | identical response and timing work for unknown users and wrong passwords | same status and message |
 | CSRF | state changes require same-origin `Origin` (or `Sec-Fetch-Site`) and a JSON body; no CORS | foreign / `null` origin, `text/plain`, preflight |
-| Authorization | admin endpoints require the admin role; last administrator protected | user cannot read users, change settings or self-promote |
+| Authorization | admin endpoints require the admin role; last administrator protected; free-to-use mode opens only the app page, never the account or admin API | user cannot read users, change settings (incl. the sign-in requirement) or self-promote |
 | Headers | CSP on pages (`script-src 'self'`, no eval, `frame-ancestors 'none'`), `nosniff`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, COOP/CORP, HSTS over HTTPS | present on pages and API |
 | Input | 16 KB body limit, strict JSON, username whitelist, path traversal and dotfile blocking, malformed URLs | traversal variants, `.env`, oversized and malformed bodies |
 | Container | runs as the unprivileged `node` user, no host ports, data in a volume with `0600` file mode | file mode (POSIX) |
@@ -419,7 +426,7 @@ Run it after every feature that is added or removed. The suites:
 
 | Suite | File | Covers |
 | --- | --- | --- |
-| API and features | `tests/server-api.test.mjs` | setup, sign-in/out, sessions, tour flag, landing switch and page gate, user administration, password change, data-file compatibility |
+| API and features | `tests/server-api.test.mjs` | setup, sign-in/out, sessions, tour flag, landing switch and page gate, free-to-use mode, user administration, password change, data-file compatibility |
 | Security | `tests/security.test.mjs` | see [Security](#security) |
 | Static serving and caching | `tests/static.test.mjs` | cache rules, ETag/304, gzip, service worker headers, 404 |
 | Project requirements | `tests/requirements.test.mjs` | no emoji anywhere, an icon next to every input, version/theme/tour/admin hooks, Docker rules (`tunnel_net`, no ports, no updater, local builds, tests before runtime) |
@@ -428,17 +435,17 @@ Run it after every feature that is added or removed. The suites:
 ### Latest test summary
 
 - **Result:** PASS
-- **Run at:** 2026-11-28T08:28:48.379Z
+- **Run at:** 2026-11-28T08:53:18.416Z
 - **Node.js:** v26.13.0 (win32-x64)
 
 | Check | Passed | Failed | Skipped | Time |
 | --- | ---: | ---: | ---: | ---: |
-| TypeScript type check | 1 | 0 | 0 | 7.0 s |
-| Project requirements | 80 | 0 | 0 | 0.2 s |
-| Security | 33 | 0 | 1 | 4.7 s |
-| API and features | 32 | 0 | 0 | 2.7 s |
-| Static serving and caching | 8 | 0 | 0 | 0.1 s |
-| **All automated tests** | **153** | **0** | **1** | **15.5 s** |
+| TypeScript type check | 1 | 0 | 0 | 4.5 s |
+| Project requirements | 80 | 0 | 0 | 0.1 s |
+| Security | 33 | 0 | 1 | 3.2 s |
+| API and features | 38 | 0 | 0 | 1.3 s |
+| Static serving and caching | 8 | 0 | 0 | 0.0 s |
+| **All automated tests** | **159** | **0** | **1** | **10.9 s** |
 
 Dependency audit (production dependencies):
 

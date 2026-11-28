@@ -231,6 +231,11 @@
 	color: var(--green-hi);
 }
 
+.notice a {
+	color: var(--green-hi);
+	font-weight: 600;
+}
+
 /* Dialogs --------------------------------------------------------------------- */
 
 .dialog {

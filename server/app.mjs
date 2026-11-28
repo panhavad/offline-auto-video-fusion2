@@ -189,6 +189,7 @@ export const createApp = async ({ store, config, getVersion, logger = console, n
 					{
 						version: getVersion(),
 						landingPageEnabled: store.settings.landingPageEnabled,
+						signInRequired: store.settings.signInRequired,
 						setupRequired: store.users.length === 0,
 					},
 					ctx.headers,
@@ -299,11 +300,19 @@ export const createApp = async ({ store, config, getVersion, logger = console, n
 			async (ctx) => {
 				const admin = requireAdmin(ctx);
 				const body = await readJson(ctx.req);
-				if (typeof body.landingPageEnabled !== 'boolean') {
-					throw new HttpError(400, 'landingPageEnabled must be true or false.');
+				const patch = {};
+				for (const key of ['landingPageEnabled', 'signInRequired']) {
+					if (body[key] === undefined) continue;
+					if (typeof body[key] !== 'boolean') throw new HttpError(400, `${key} must be true or false.`);
+					patch[key] = body[key];
 				}
-				const settings = await store.updateSettings({ landingPageEnabled: body.landingPageEnabled });
-				logger.info(`[admin] ${admin.username} turned the landing page ${settings.landingPageEnabled ? 'on' : 'off'}.`);
+				if (Object.keys(patch).length === 0) {
+					throw new HttpError(400, 'Send landingPageEnabled and/or signInRequired as true or false.');
+				}
+				const settings = await store.updateSettings(patch);
+				for (const [key, value] of Object.entries(patch)) {
+					logger.info(`[admin] ${admin.username} set ${key} to ${value}.`);
+				}
 				sendJson(ctx.res, 200, { settings }, ctx.headers);
 			},
 		],
@@ -433,11 +442,12 @@ export const createApp = async ({ store, config, getVersion, logger = console, n
 			redirect(res, 301, `${path.slice(1)}/${query}`, headers);
 			return true;
 		}
+		const openToGuests = !store.settings.signInRequired;
 		if ((path === '/' || path === '/index.html') && !store.settings.landingPageEnabled) {
-			redirect(res, 302, auth.user ? 'app/' : 'login/', headers);
+			redirect(res, 302, auth.user || openToGuests ? 'app/' : 'login/', headers);
 			return true;
 		}
-		if ((path === '/app/' || path === '/app/index.html') && !auth.user) {
+		if ((path === '/app/' || path === '/app/index.html') && !auth.user && !openToGuests) {
 			redirect(res, 302, '../login/', headers);
 			return true;
 		}

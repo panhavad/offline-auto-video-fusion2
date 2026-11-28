@@ -61,6 +61,11 @@ void (async () => {
 		const config = await api<PublicConfig>('config');
 		offlineNote.classList.add('hidden');
 		if (!config.landingPageEnabled) byId<HTMLAnchorElement>('home-link').removeAttribute('href');
+		if (!config.signInRequired && !config.setupRequired) {
+			byId<HTMLParagraphElement>('optional-note').classList.remove('hidden');
+			byId<HTMLAnchorElement>('guest-link').href = siteUrl('app/');
+			byId<HTMLParagraphElement>('auth-subtitle').textContent = 'For administrators and members with an account.';
+		}
 		if (config.setupRequired) showSetup();
 		else byId<HTMLInputElement>('login-username').focus();
 	} catch {

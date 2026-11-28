@@ -16,7 +16,12 @@ describe('first start and setup', () => {
 	it('reports that setup is required and the landing page is on by default', async () => {
 		const response = await ctx.client().get('/api/config');
 		assert.equal(response.status, 200);
-		assert.deepEqual(response.json, { version: '9.9.9+test', landingPageEnabled: true, setupRequired: true });
+		assert.deepEqual(response.json, {
+			version: '9.9.9+test',
+			landingPageEnabled: true,
+			signInRequired: true,
+			setupRequired: true,
+		});
 	});
 
 	it('prints the one-time setup code to the log', () => {
@@ -186,6 +191,56 @@ describe('landing page switch and page gate', () => {
 	});
 });
 
+describe('free-to-use mode (sign-in not required)', () => {
+	let ctx;
+	before(async () => {
+		ctx = await startServer({ withAdmin: true });
+	});
+	after(() => ctx.close());
+
+	it('requires sign-in by default', async () => {
+		assert.equal((await ctx.client().get('/api/config')).json.signInRequired, true);
+		assert.equal((await ctx.client().navigate('/app/')).status, 302);
+	});
+
+	it('lets an administrator open the app to everyone', async () => {
+		const update = await ctx.admin.put('/api/admin/settings', { signInRequired: false });
+		assert.equal(update.status, 200);
+		assert.deepEqual(update.json.settings, { landingPageEnabled: true, signInRequired: false });
+		assert.equal((await ctx.client().get('/api/config')).json.signInRequired, false);
+		const app = await ctx.client().navigate('/app/');
+		assert.equal(app.status, 200);
+		assert.match(app.text, /app/);
+	});
+
+	it('sends guests from the root to the app when the landing page is off too', async () => {
+		await ctx.admin.put('/api/admin/settings', { landingPageEnabled: false });
+		const response = await ctx.client().navigate('/');
+		assert.equal(response.status, 302);
+		assert.equal(response.headers.location, 'app/');
+		await ctx.admin.put('/api/admin/settings', { landingPageEnabled: true });
+	});
+
+	it('keeps accounts, sign-in and administration protected', async () => {
+		const guest = ctx.client();
+		assert.equal((await guest.get('/api/auth/session')).status, 401);
+		assert.equal((await guest.get('/api/admin/users')).status, 401);
+		assert.equal((await guest.put('/api/admin/settings', { signInRequired: true })).status, 401);
+		assert.equal((await guest.navigate('/login/')).status, 200);
+		await login(ctx, ADMIN.username, ADMIN.password);
+	});
+
+	it('can require sign-in again', async () => {
+		await ctx.admin.put('/api/admin/settings', { signInRequired: true });
+		assert.equal((await ctx.client().navigate('/app/')).status, 302);
+	});
+
+	it('validates the value', async () => {
+		assert.equal((await ctx.admin.put('/api/admin/settings', { signInRequired: 'no' })).status, 400);
+		assert.equal((await ctx.admin.put('/api/admin/settings', {})).status, 400);
+	});
+});
+
 describe('user administration', () => {
 	let ctx;
 	before(async () => {
@@ -302,6 +357,7 @@ describe('data file compatibility', () => {
 		await writeFile(file, JSON.stringify(legacy));
 		const reopened = await Store.open(ctx.config.dataDir);
 		assert.equal(reopened.settings.landingPageEnabled, true);
+		assert.equal(reopened.settings.signInRequired, true, 'existing installations keep requiring sign-in');
 		assert.equal(reopened.findUser('admin').tourCompletedAt, null);
 		assert.deepEqual(reopened.state.sessions, []);
 	});

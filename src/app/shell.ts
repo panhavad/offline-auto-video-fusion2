@@ -9,6 +9,7 @@ import { reloadToLatest, startUpdateWatcher } from '../shared/update-watcher';
 import { versionLabel } from '../shared/version';
 
 const LAST_USER_KEY = 'auto-video-fusion:last-user';
+const OPEN_ACCESS_KEY = 'auto-video-fusion:open-access';
 const TOUR_SEEN_PREFIX = 'auto-video-fusion:tour-seen:';
 
 interface ShellOptions {
@@ -55,10 +56,13 @@ const readLastUser = (): SessionUser | null => {
 const goToSignIn = () => location.replace(siteUrl('login/'));
 
 /**
- * Confirms the session with the server. When the server cannot be reached at all the app keeps
- * working offline for the account that last signed in on this browser, as it always has.
+ * Confirms the session with the server. Without a session the app opens for guests when the
+ * administrator made it free to use; otherwise it sends the visitor to sign-in. When the server
+ * cannot be reached at all the app keeps working offline for the account that last signed in on
+ * this browser (or as a guest when the app was free to use), as it always has.
+ * `user` is null for a guest.
  */
-const authenticate = async (): Promise<{ user: SessionUser; offline: boolean } | null> => {
+const authenticate = async (): Promise<{ user: SessionUser | null; offline: boolean } | null> => {
 	try {
 		const { user } = await api<{ user: SessionUser }>('auth/session');
 		storage.set(LAST_USER_KEY, JSON.stringify(user));
@@ -66,20 +70,28 @@ const authenticate = async (): Promise<{ user: SessionUser; offline: boolean } |
 	} catch (error) {
 		if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
 			storage.set(LAST_USER_KEY, null);
+			try {
+				const config = await api<PublicConfig>('config');
+				storage.set(OPEN_ACCESS_KEY, config.signInRequired ? null : '1');
+				if (!config.signInRequired) return { user: null, offline: false };
+			} catch {
+				// Fall through to sign-in.
+			}
 			goToSignIn();
 			return null;
 		}
 		const cached = readLastUser();
 		if (cached) return { user: cached, offline: true };
+		if (storage.get(OPEN_ACCESS_KEY) === '1') return { user: null, offline: true };
 		goToSignIn();
 		return null;
 	}
 };
 
-const tourSteps = (user: SessionUser): TourStep[] => [
+const tourSteps = (user: SessionUser | null): TourStep[] => [
 	{
 		icon: 'sparkles',
-		title: `Welcome, ${user.username}`,
+		title: user ? `Welcome, ${user.username}` : 'Welcome',
 		body: 'This short tour shows how to turn a folder of clips into one video. Everything is processed on this device; your videos are never uploaded.',
 	},
 	{
@@ -127,10 +139,11 @@ const tourSteps = (user: SessionUser): TourStep[] => [
 	{
 		target: '#account-button',
 		icon: 'circle-user',
-		title: 'Your account',
-		body:
-			user.role === 'admin'
-				? 'Change your password, manage users and switch the landing page on or off under Administration, or sign out.'
+		title: user ? 'Your account' : 'No account needed',
+		body: !user
+			? 'This tool is free to use without signing in. Administrators sign in from this menu to manage the site.'
+			: user.role === 'admin'
+				? 'Change your password, manage users, decide whether sign-in is required and switch the landing page on or off under Administration, or sign out.'
 				: 'Change your password or sign out here.',
 	},
 	{
@@ -168,7 +181,12 @@ export const initShell = async ({ isBusy, hasWork, log }: ShellOptions): Promise
 	document.body.classList.remove('auth-pending');
 	byId<HTMLDivElement>('auth-splash').remove();
 	if (session.offline) {
-		log(`The server cannot be reached, so the app runs offline as "${user.username}" (last signed in on this browser).`, 'warn');
+		log(
+			user
+				? `The server cannot be reached, so the app runs offline as "${user.username}" (last signed in on this browser).`
+				: 'The server cannot be reached, so the app runs offline.',
+			'warn',
+		);
 	}
 
 	// -- Account menu ---------------------------------------------------------
@@ -176,15 +194,23 @@ export const initShell = async ({ isBusy, hasWork, log }: ShellOptions): Promise
 	const dropdown = byId<HTMLDivElement>('account-dropdown');
 	const menuAdmin = byId<HTMLButtonElement>('menu-admin');
 	const menuHome = byId<HTMLAnchorElement>('menu-home');
+	const menuSignIn = byId<HTMLAnchorElement>('menu-signin');
+	menuSignIn.href = siteUrl('login/');
 
 	const renderAccount = () => {
-		byId<HTMLSpanElement>('account-name').textContent = user.username;
-		byId<HTMLElement>('account-menu-name').textContent = user.username;
+		const name = user?.username ?? 'Guest';
+		byId<HTMLSpanElement>('account-name').textContent = name;
+		byId<HTMLElement>('account-menu-name').textContent = name;
+		byId<HTMLElement>('account-menu-caption').textContent = user ? 'Signed in as' : 'Using the app without an account';
 		const role = byId<HTMLSpanElement>('account-role');
-		role.textContent = user.role === 'admin' ? 'Administrator' : 'User';
-		role.className = `pill ${user.role === 'admin' ? 'pill-ok' : 'pill-muted'}`;
-		menuAdmin.classList.toggle('hidden', user.role !== 'admin' || session.offline);
+		role.textContent = !user ? 'Guest' : user.role === 'admin' ? 'Administrator' : 'User';
+		role.className = `pill ${user?.role === 'admin' ? 'pill-ok' : 'pill-muted'}`;
+		role.classList.toggle('hidden', !user);
+		menuAdmin.classList.toggle('hidden', user?.role !== 'admin' || session.offline);
+		byId<HTMLButtonElement>('menu-password').classList.toggle('hidden', !user);
 		byId<HTMLButtonElement>('menu-password').disabled = session.offline;
+		byId<HTMLButtonElement>('menu-logout').classList.toggle('hidden', !user);
+		menuSignIn.classList.toggle('hidden', Boolean(user) || session.offline);
 	};
 	renderAccount();
 
@@ -212,7 +238,10 @@ export const initShell = async ({ isBusy, hasWork, log }: ShellOptions): Promise
 
 	if (!session.offline) {
 		void api<PublicConfig>('config')
-			.then((config) => menuHome.classList.toggle('hidden', !config.landingPageEnabled))
+			.then((config) => {
+				menuHome.classList.toggle('hidden', !config.landingPageEnabled);
+				storage.set(OPEN_ACCESS_KEY, config.signInRequired ? null : '1');
+			})
 			.catch(() => undefined);
 	}
 
@@ -224,15 +253,17 @@ export const initShell = async ({ isBusy, hasWork, log }: ShellOptions): Promise
 			// Signing out locally still matters when the server is unreachable.
 		}
 		storage.set(LAST_USER_KEY, null);
-		goToSignIn();
+		// When the app is free to use, signing out simply continues as a guest.
+		location.replace(siteUrl(storage.get(OPEN_ACCESS_KEY) === '1' ? 'app/' : 'login/'));
 	});
 
 	// -- Tour -----------------------------------------------------------------
-	const tourKey = `${TOUR_SEEN_PREFIX}${user.username}`;
+	// Guests have no server-side record, so their "seen" flag lives on this device only.
+	const tourKey = `${TOUR_SEEN_PREFIX}${user?.username ?? '(guest)'}`;
 	const tour = new Tour(tourSteps(user), {
 		onClose: () => {
 			storage.set(tourKey, '1');
-			if (!user.tourCompleted && !session.offline) {
+			if (user && !user.tourCompleted && !session.offline) {
 				void api<{ user: SessionUser }>('account/tour', 'POST', { completed: true })
 					.then((result) => {
 						user = result.user;
@@ -244,7 +275,7 @@ export const initShell = async ({ isBusy, hasWork, log }: ShellOptions): Promise
 	});
 	byId<HTMLButtonElement>('tour-button').addEventListener('click', () => tour.start());
 	byId<HTMLButtonElement>('menu-tour').addEventListener('click', () => tour.start());
-	if (!user.tourCompleted && storage.get(tourKey) !== '1') {
+	if (!user?.tourCompleted && storage.get(tourKey) !== '1') {
 		window.setTimeout(() => tour.start(), 350);
 	}
 
@@ -283,6 +314,8 @@ export const initShell = async ({ isBusy, hasWork, log }: ShellOptions): Promise
 	// -- Administration -------------------------------------------------------
 	const adminDialog = byId<HTMLDialogElement>('admin-dialog');
 	const landingSwitch = byId<HTMLInputElement>('admin-landing');
+	const signInSwitch = byId<HTMLInputElement>('admin-signin-required');
+	const accessMessage = byId<HTMLParagraphElement>('admin-access-message');
 	const settingsMessage = byId<HTMLParagraphElement>('admin-settings-message');
 	const usersMessage = byId<HTMLParagraphElement>('admin-users-message');
 	const userRows = byId<HTMLTableSectionElement>('admin-user-rows');
@@ -298,7 +331,7 @@ export const initShell = async ({ isBusy, hasWork, log }: ShellOptions): Promise
 		const fragment = document.createDocumentFragment();
 		for (const entry of users) {
 			const row = document.createElement('tr');
-			const self = entry.username === user.username;
+			const self = entry.username === user?.username;
 
 			const nameCell = document.createElement('td');
 			const nameWrap = document.createElement('span');
@@ -329,7 +362,7 @@ export const initShell = async ({ isBusy, hasWork, log }: ShellOptions): Promise
 				try {
 					await api(`admin/users/${encodeURIComponent(entry.username)}`, 'PATCH', { role: roleSelect.value });
 					showMessage(usersMessage, `${entry.username} is now ${roleSelect.value === 'admin' ? 'an administrator' : 'a user'}.`, 'ok');
-					if (self && roleSelect.value !== 'admin') {
+					if (self && user && roleSelect.value !== 'admin') {
 						user = { ...user, role: 'user' };
 						renderAccount();
 						adminDialog.close();
@@ -398,16 +431,37 @@ export const initShell = async ({ isBusy, hasWork, log }: ShellOptions): Promise
 
 	menuAdmin.addEventListener('click', async () => {
 		showMessage(settingsMessage, '');
+		showMessage(accessMessage, '');
 		showMessage(usersMessage, '');
 		addForm.reset();
 		adminDialog.showModal();
 		try {
 			const { settings } = await api<{ settings: AdminSettings }>('admin/settings');
 			landingSwitch.checked = settings.landingPageEnabled;
+			signInSwitch.checked = settings.signInRequired;
 		} catch (error) {
 			showMessage(settingsMessage, errorMessage(error), 'error');
 		}
 		await loadUsers();
+	});
+
+	signInSwitch.addEventListener('change', async () => {
+		const required = signInSwitch.checked;
+		try {
+			const { settings } = await api<{ settings: AdminSettings }>('admin/settings', 'PUT', { signInRequired: required });
+			signInSwitch.checked = settings.signInRequired;
+			storage.set(OPEN_ACCESS_KEY, settings.signInRequired ? null : '1');
+			showMessage(
+				accessMessage,
+				settings.signInRequired
+					? 'Sign-in is required: only people with an account can use the app.'
+					: 'The app is free to use: anyone can open it without an account. Administration still needs a sign-in.',
+				'ok',
+			);
+		} catch (error) {
+			signInSwitch.checked = !required;
+			showMessage(accessMessage, errorMessage(error), 'error');
+		}
 	});
 
 	landingSwitch.addEventListener('change', async () => {
@@ -420,7 +474,7 @@ export const initShell = async ({ isBusy, hasWork, log }: ShellOptions): Promise
 				settingsMessage,
 				settings.landingPageEnabled
 					? 'The landing page is on: the site root shows it to every visitor.'
-					: 'The landing page is off: the site root opens sign-in or the app directly.',
+					: 'The landing page is off: the site root opens the app directly (or sign-in, when it is required).',
 				'ok',
 			);
 		} catch (error) {

@@ -22,7 +22,8 @@ const point = (href: string, label: string, short: string) => {
 	});
 };
 
-// Signed-in visitors go straight to the app; a fresh install points at the administrator setup.
+// Signed-in visitors go straight to the app, as does everyone when the app is free to use; a fresh
+// install points at the administrator setup.
 void (async () => {
 	try {
 		await api<{ user: SessionUser }>('auth/session');
@@ -34,6 +35,7 @@ void (async () => {
 	try {
 		const config = await api<PublicConfig>('config');
 		if (config.setupRequired) point('login/', 'Set up the first account', 'Set up');
+		else if (!config.signInRequired) point('app/', 'Start now - no account needed', 'Open app');
 	} catch {
 		// Offline: the default sign-in link is still right.
 	}

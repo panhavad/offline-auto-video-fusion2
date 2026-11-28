@@ -44,11 +44,12 @@
 					</button>
 					<div id="account-dropdown" class="menu hidden" role="menu" aria-labelledby="account-button">
 						<div class="menu-header">
-							<span class="muted small">Signed in as</span>
+							<span id="account-menu-caption" class="muted small">Signed in as</span>
 							<strong id="account-menu-name">-</strong>
 							<span id="account-role" class="pill pill-muted">User</span>
 						</div>
 						<button id="menu-tour" class="menu-item" type="button" role="menuitem"><i data-icon="compass" aria-hidden="true"></i>Take the tour</button>
+						<a id="menu-signin" class="menu-item hidden" href="../login/" role="menuitem"><i data-icon="log-in" aria-hidden="true"></i>Sign in</a>
 						<button id="menu-password" class="menu-item" type="button" role="menuitem"><i data-icon="key-round" aria-hidden="true"></i>Change password</button>
 						<button id="menu-admin" class="menu-item hidden" type="button" role="menuitem"><i data-icon="shield-check" aria-hidden="true"></i>Administration</button>
 						<a id="menu-home" class="menu-item hidden" href="../" role="menuitem"><i data-icon="house" aria-hidden="true"></i>Home page</a>
@@ -603,6 +604,17 @@
 					<button class="icon-button" type="button" data-close aria-label="Close"><i data-icon="x" aria-hidden="true"></i></button>
 				</div>
 
+				<section class="admin-section" aria-labelledby="admin-access-title">
+					<h3 id="admin-access-title"><i data-icon="lock" aria-hidden="true"></i>Access</h3>
+					<label class="switch">
+						<input type="checkbox" id="admin-signin-required" role="switch" />
+						<span class="switch-track" aria-hidden="true"></span>
+						<span class="switch-label"><i data-icon="log-in" aria-hidden="true"></i>Require sign-in to use the app</span>
+					</label>
+					<p class="muted small">When it is off, the tool is free to use: anyone can open it without an account. Only administration still needs a sign-in.</p>
+					<p id="admin-access-message" class="form-message hidden" role="status"></p>
+				</section>
+
 				<section class="admin-section" aria-labelledby="admin-landing-title">
 					<h3 id="admin-landing-title"><i data-icon="layout-template" aria-hidden="true"></i>Landing page</h3>
 					<label class="switch">
@@ -610,7 +622,7 @@
 						<span class="switch-track" aria-hidden="true"></span>
 						<span class="switch-label"><i data-icon="house" aria-hidden="true"></i>Show the landing page at the site root</span>
 					</label>
-					<p class="muted small">When it is off, visitors to the site root go straight to sign-in, or to the app when they are already signed in.</p>
+					<p class="muted small">When it is off, visitors to the site root go straight to the app, or to sign-in when sign-in is required.</p>
 					<p id="admin-settings-message" class="form-message hidden" role="status"></p>
 				</section>
 

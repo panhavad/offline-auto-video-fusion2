@@ -267,6 +267,8 @@ describe('authentication and authorization', () => {
 	it('keeps regular users out of administration (privilege escalation)', async () => {
 		assert.equal((await user.get('/api/admin/users')).status, 403);
 		assert.equal((await user.put('/api/admin/settings', { landingPageEnabled: false })).status, 403);
+		assert.equal((await user.put('/api/admin/settings', { signInRequired: false })).status, 403);
+		assert.equal(ctx.store.settings.signInRequired, true);
 		assert.equal((await user.patch('/api/admin/users/mallory', { role: 'admin' })).status, 403);
 		assert.equal((await user.post('/api/admin/users', { username: 'evil', password: 'password123', role: 'admin' })).status, 403);
 		assert.equal(ctx.store.findUser('mallory').role, 'user');

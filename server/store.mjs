@@ -13,6 +13,8 @@ export const SCHEMA_VERSION = 1;
 
 export const DEFAULT_SETTINGS = Object.freeze({
 	landingPageEnabled: true,
+	/** false makes the app free to use without an account; only administration needs a sign-in. */
+	signInRequired: true,
 });
 
 const emptyState = () => ({
@@ -27,6 +29,7 @@ const migrate = (raw) => {
 	if (!raw || typeof raw !== 'object') return state;
 	state.settings = { ...DEFAULT_SETTINGS, ...(raw.settings && typeof raw.settings === 'object' ? raw.settings : {}) };
 	state.settings.landingPageEnabled = state.settings.landingPageEnabled !== false;
+	state.settings.signInRequired = state.settings.signInRequired !== false;
 	state.users = Array.isArray(raw.users)
 		? raw.users
 				.filter((user) => user && typeof user.username === 'string' && typeof user.passwordHash === 'string')

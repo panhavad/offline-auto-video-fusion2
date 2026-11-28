@@ -11,11 +11,14 @@ export interface SessionUser {
 export interface PublicConfig {
 	version: string;
 	landingPageEnabled: boolean;
+	/** false: the app is free to use without an account. */
+	signInRequired: boolean;
 	setupRequired: boolean;
 }
 
 export interface AdminSettings {
 	landingPageEnabled: boolean;
+	signInRequired: boolean;
 }
 
 export class ApiError extends Error {

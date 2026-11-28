@@ -90,8 +90,9 @@ describe('pages', () => {
 		assert.match(read('src/app/shell.ts'), /tourCompleted/);
 	});
 
-	it('let administrators switch the landing page', () => {
+	it('let administrators switch the landing page and the sign-in requirement', () => {
 		assert.match(read('app/index.html'), /id="admin-landing"/);
+		assert.match(read('app/index.html'), /id="admin-signin-required"/);
 	});
 
 	it('use only icons that exist in the shared icon set', () => {
