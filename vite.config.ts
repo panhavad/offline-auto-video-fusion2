@@ -1,4 +1,5 @@
 import { defineConfig, loadEnv } from 'vite';
+import { createDevApiPlugin } from './scripts/dev-api-plugin.mjs';
 import { createVersionTrackerPlugin } from './scripts/version-tracker.mjs';
 
 const port = (value: string | undefined, fallback: number) => {
@@ -18,7 +19,7 @@ export default defineConfig(({ mode }) => {
 	return {
 		// Relative base so the built app also works from a subfolder or from file-served static hosts.
 		base: './',
-		plugins: [createVersionTrackerPlugin()],
+		plugins: [createVersionTrackerPlugin(), createDevApiPlugin(env)],
 		define: {
 			__APP_BUILD_DATE__: JSON.stringify(new Date().toISOString()),
 		},
@@ -26,6 +27,14 @@ export default defineConfig(({ mode }) => {
 			target: 'es2022',
 			sourcemap: false,
 			assetsInlineLimit: 0,
+			rollupOptions: {
+				// Landing page at "/", sign-in at "/login/", the merge tool itself at "/app/".
+				input: {
+					landing: 'index.html',
+					login: 'login/index.html',
+					app: 'app/index.html',
+				},
+			},
 		},
 		worker: {
 			format: 'es',

@@ -1,4 +1,6 @@
 import type { ClipStampInfo, GeoPoint, InfoStampPosition, MergeSettings, WeatherInfo } from '../types';
+import type { IconName } from '../shared/icon-set';
+import { drawIcon } from './canvas-icons';
 import type { FrameRect, SafeArea } from './safe-area';
 
 /**
@@ -27,49 +29,49 @@ export const stampEnabled = (
 ): boolean => settings.stampShowTime || settings.stampShowLocation || settings.stampShowWeather;
 
 /** WMO weather interpretation codes as used by Open-Meteo. */
-const WEATHER_CODES: Record<number, [icon: string, text: string]> = {
-	0: ['☀️', 'Clear sky'],
-	1: ['🌤️', 'Mainly clear'],
-	2: ['⛅', 'Partly cloudy'],
-	3: ['☁️', 'Overcast'],
-	45: ['🌫️', 'Fog'],
-	48: ['🌫️', 'Freezing fog'],
-	51: ['🌦️', 'Light drizzle'],
-	53: ['🌦️', 'Drizzle'],
-	55: ['🌧️', 'Heavy drizzle'],
-	56: ['🌧️', 'Freezing drizzle'],
-	57: ['🌧️', 'Freezing drizzle'],
-	61: ['🌦️', 'Light rain'],
-	63: ['🌧️', 'Rain'],
-	65: ['🌧️', 'Heavy rain'],
-	66: ['🌧️', 'Freezing rain'],
-	67: ['🌧️', 'Freezing rain'],
-	71: ['🌨️', 'Light snow'],
-	73: ['🌨️', 'Snow'],
-	75: ['❄️', 'Heavy snow'],
-	77: ['🌨️', 'Snow grains'],
-	80: ['🌦️', 'Rain showers'],
-	81: ['🌧️', 'Rain showers'],
-	82: ['⛈️', 'Violent showers'],
-	85: ['🌨️', 'Snow showers'],
-	86: ['❄️', 'Heavy snow showers'],
-	95: ['⛈️', 'Thunderstorm'],
-	96: ['⛈️', 'Thunderstorm with hail'],
-	99: ['⛈️', 'Thunderstorm with hail'],
+const WEATHER_CODES: Record<number, [icon: IconName, text: string]> = {
+	0: ['sun', 'Clear sky'],
+	1: ['cloud-sun', 'Mainly clear'],
+	2: ['cloud-sun', 'Partly cloudy'],
+	3: ['cloud', 'Overcast'],
+	45: ['cloud-fog', 'Fog'],
+	48: ['cloud-fog', 'Freezing fog'],
+	51: ['cloud-drizzle', 'Light drizzle'],
+	53: ['cloud-drizzle', 'Drizzle'],
+	55: ['cloud-drizzle', 'Heavy drizzle'],
+	56: ['cloud-drizzle', 'Freezing drizzle'],
+	57: ['cloud-drizzle', 'Freezing drizzle'],
+	61: ['cloud-rain', 'Light rain'],
+	63: ['cloud-rain', 'Rain'],
+	65: ['cloud-rain', 'Heavy rain'],
+	66: ['cloud-rain', 'Freezing rain'],
+	67: ['cloud-rain', 'Freezing rain'],
+	71: ['cloud-snow', 'Light snow'],
+	73: ['cloud-snow', 'Snow'],
+	75: ['snowflake', 'Heavy snow'],
+	77: ['cloud-snow', 'Snow grains'],
+	80: ['cloud-rain', 'Rain showers'],
+	81: ['cloud-rain', 'Rain showers'],
+	82: ['cloud-lightning', 'Violent showers'],
+	85: ['cloud-snow', 'Snow showers'],
+	86: ['snowflake', 'Heavy snow showers'],
+	95: ['cloud-lightning', 'Thunderstorm'],
+	96: ['cloud-lightning', 'Thunderstorm with hail'],
+	99: ['cloud-lightning', 'Thunderstorm with hail'],
 };
 
-export const describeWeather = (weather: WeatherInfo): { icon: string; text: string } => {
-	const [icon, text] = WEATHER_CODES[weather.code] ?? ['🌡️', 'Weather'];
+export const describeWeather = (weather: WeatherInfo): { icon: IconName; text: string } => {
+	const [icon, text] = WEATHER_CODES[weather.code] ?? ['thermometer', 'Weather'];
 	return { icon, text };
 };
 
-/** "24°C · Partly cloudy · 💧 60% · 💨 12 km/h" */
+/** "24°C · Partly cloudy · Humidity 60% · Wind 12 km/h" */
 export const formatWeather = (weather: WeatherInfo): string => {
 	const { text } = describeWeather(weather);
 	return (
 		`${Math.round(weather.temperature)}°C · ${text}` +
-		(weather.humidity !== null ? ` · 💧 ${Math.round(weather.humidity)}%` : '') +
-		(weather.windSpeed !== null ? ` · 💨 ${Math.round(weather.windSpeed)} km/h` : '')
+		(weather.humidity !== null ? ` · Humidity ${Math.round(weather.humidity)}%` : '') +
+		(weather.windSpeed !== null ? ` · Wind ${Math.round(weather.windSpeed)} km/h` : '')
 	);
 };
 
@@ -86,10 +88,10 @@ const createFormatter = (options: Intl.DateTimeFormatOptions, timeZone: string |
 	}
 };
 
-const FONT_FAMILY = '"Segoe UI", system-ui, sans-serif, "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji"';
+const FONT_FAMILY = '"Segoe UI", system-ui, sans-serif';
 
 interface StampLine {
-	icon: string;
+	icon: IconName;
 	/** Fixed text, or null for the ticking clock. */
 	text: string | null;
 }
@@ -123,11 +125,11 @@ export class InfoStamp {
 		);
 
 		if (input.showTime && input.startTime !== null && Number.isFinite(input.startTime)) {
-			this.lines.push({ icon: '🕒', text: null });
+			this.lines.push({ icon: 'clock', text: null });
 		}
 		if (input.showLocation) {
 			const place = info?.placeName ?? (info?.location ? formatCoordinates(info.location) : null);
-			if (place) this.lines.push({ icon: '📍', text: place });
+			if (place) this.lines.push({ icon: 'map-pin', text: place });
 		}
 		if (input.showWeather && info?.weather) {
 			this.lines.push({ icon: describeWeather(info.weather).icon, text: formatWeather(info.weather) });
@@ -157,12 +159,14 @@ export class InfoStamp {
 					? [this.clockText(0), this.clockText(0).replace(/\d/g, '8')]
 					: [line.text];
 				for (const sample of samples) {
-					textWidth = Math.max(textWidth, measure.measureText(`${line.icon}  ${sample}`).width);
+					textWidth = Math.max(textWidth, measure.measureText(sample).width);
 				}
 			}
 		}
-		// A little slack: emoji fallback fonts can measure slightly differently from canvas to canvas.
-		this.width = Math.round(Math.min(frameWidth - left - right, textWidth * 1.04 + this.fontSize + this.paddingX * 2));
+		// The icon column plus a little slack, as text can measure slightly differently from canvas to canvas.
+		this.width = Math.round(
+			Math.min(frameWidth - left - right, textWidth * 1.02 + this.iconSize + this.iconGap + this.paddingX * 2),
+		);
 		this.height = Math.round(this.lines.length * this.lineHeight + this.paddingY * 2);
 
 		const atBottom = input.position.startsWith('bottom');
@@ -190,6 +194,14 @@ export class InfoStamp {
 
 	private get font(): string {
 		return `600 ${this.fontSize}px ${FONT_FAMILY}`;
+	}
+
+	private get iconSize(): number {
+		return Math.round(this.fontSize * 1.05);
+	}
+
+	private get iconGap(): number {
+		return Math.round(this.fontSize * 0.5);
 	}
 
 	/** True when at least one line has something to show. */
@@ -223,11 +235,12 @@ export class InfoStamp {
 		context.shadowColor = 'rgba(0, 0, 0, 0.6)';
 		context.shadowBlur = Math.max(1, this.fontSize * 0.15);
 		context.fillStyle = '#ffffff';
-		const maxWidth = this.width - this.paddingX * 2;
+		const textX = this.paddingX + this.iconSize + this.iconGap;
+		const maxWidth = this.width - textX - this.paddingX;
 		this.lines.forEach((line, index) => {
-			const text = `${line.icon}  ${line.text ?? clock}`;
 			const y = this.paddingY + this.lineHeight * (index + 0.5);
-			context.fillText(fitText(context, text, maxWidth), this.paddingX, y);
+			drawIcon(context, line.icon, this.paddingX, y - this.iconSize / 2, this.iconSize, '#ffffff');
+			context.fillText(fitText(context, line.text ?? clock, maxWidth), textX, y);
 		});
 		return canvas;
 	}

@@ -7,13 +7,17 @@
 	"scripts": {
 		"dev": "vite",
 		"build": "vite build && node scripts/build-sw.mjs",
+		"start": "node server/index.mjs",
 		"icons": "node scripts/build-icons.mjs",
 		"preview": "vite preview",
 		"typecheck": "tsc --noEmit",
-		"test": "tsc --noEmit"
+		"test": "node scripts/run-tests.mjs",
+		"test:unit": "node --test tests/",
+		"test:security": "node --test tests/security.test.mjs"
 	},
 	"dependencies": {
 		"@techstark/opencv-js": "4.12.0-release.1",
+		"lucide": "^1.77.0",
 		"mediabunny": "^1.55.3"
 	},
 	"devDependencies": {

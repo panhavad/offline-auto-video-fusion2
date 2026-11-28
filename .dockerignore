@@ -1,5 +1,7 @@
 node_modules
 dist
+data
+test-reports
 .git
 .gitignore
 *.local
@@ -9,8 +11,4 @@ dist
 .DS_Store
 test media
 docs/screenshots
-Dockerfile
-.dockerignore
-docker-compose.yml
 docker-compose.override.yml
-README.md

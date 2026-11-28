@@ -28,6 +28,10 @@ import { STABILIZER_LABELS } from './lib/stabilizer';
 import { TEXT_STYLE_LABELS, renderTitleOverlay } from './lib/title-overlay';
 import { CREATION_DATE_SOURCE_LABELS, type CreationDateSource } from './lib/video-date';
 import { PreviewPlayer, formatPreviewTime, type PreviewSegment, type PreviewState } from './preview-player';
+import { initShell } from './app/shell';
+import { hydrateIcons, icon, setIconLabel, type IconName } from './shared/icons';
+import { applyTheme as applyDocumentTheme } from './shared/theme';
+import { versionLabel, versionTitle } from './shared/version';
 import type {
 	ClipSegment,
 	ClipStampInfo,
@@ -81,10 +85,13 @@ const el = <T extends HTMLElement>(id: string): T => {
 	return node as T;
 };
 
+hydrateIcons(document);
+
 const ui = {
 	themeToggle: el<HTMLButtonElement>('theme-toggle'),
-	themeColor: el<HTMLMetaElement>('theme-color'),
 	appVersion: el<HTMLSpanElement>('app-version'),
+	appVersionText: el<HTMLSpanElement>('app-version-text'),
+	startLabel: el<HTMLSpanElement>('start-label'),
 	offlineBadge: el<HTMLSpanElement>('offline-badge'),
 	supportBadge: el<HTMLSpanElement>('support-badge'),
 	pickFolder: el<HTMLButtonElement>('pick-folder'),
@@ -201,15 +208,8 @@ const ui = {
 	log: el<HTMLDivElement>('log'),
 };
 
-const buildDate = new Date(__APP_BUILD_DATE__);
-const formattedBuildDate = new Intl.DateTimeFormat('en', {
-	year: 'numeric',
-	month: 'short',
-	day: 'numeric',
-	timeZone: 'UTC',
-}).format(buildDate);
-ui.appVersion.textContent = `v${APP_VERSION} · Updated ${formattedBuildDate}`;
-ui.appVersion.title = `Version ${APP_VERSION}, deployed ${buildDate.toLocaleString()}`;
+ui.appVersionText.textContent = versionLabel();
+ui.appVersion.title = versionTitle();
 document.title = `${APP_NAME} v${APP_VERSION}`;
 
 const settings: AppSettings = loadSettings();
@@ -232,13 +232,7 @@ const isGeneratedOutput = (name: string): boolean => OUTPUT_NAME_PATTERN.test(na
 
 const pendingProbes = new Map<string, { resolve: (result: ProbeResult) => void; worker: Worker }>();
 
-const applyTheme = () => {
-	const dark = settings.theme === 'dark';
-	document.documentElement.dataset.theme = settings.theme;
-	ui.themeToggle.textContent = dark ? 'Light mode' : 'Dark mode';
-	ui.themeToggle.setAttribute('aria-pressed', String(dark));
-	ui.themeColor.content = dark ? '#18211e' : '#eef3f1';
-};
+const applyTheme = () => applyDocumentTheme(settings.theme, ui.themeToggle);
 
 const createWorker = (): Worker => {
 	const instance = new Worker(new URL('./worker/pipeline.worker.ts', import.meta.url), { type: 'module' });
@@ -449,7 +443,11 @@ const readSettingsFromForm = () => {
 
 const updateSortButton = () => {
 	const manual = settings.sortKey === 'manual';
-	ui.sortDir.textContent = settings.sortDirection === 'asc' ? 'Ascending ↑' : 'Descending ↓';
+	setIconLabel(
+		ui.sortDir,
+		settings.sortDirection === 'asc' ? 'arrow-up-narrow-wide' : 'arrow-down-wide-narrow',
+		settings.sortDirection === 'asc' ? 'Ascending' : 'Descending',
+	);
 	ui.sortDir.disabled = merging || manual;
 	ui.sortDir.title = manual ? 'Not used with manual order' : 'Toggle sort direction';
 	ui.manualOrderHint.classList.toggle('hidden', !manual);
@@ -478,7 +476,7 @@ const applyModeState = () => {
 		control.disabled = merging || highlight;
 		control.title = highlight ? reason : '';
 	}
-	ui.start.textContent = highlight ? 'Create highlight' : 'Start merge';
+	ui.startLabel.textContent = highlight ? 'Create highlight' : 'Start merge';
 	ui.mergeHeading.textContent = highlight ? 'Render highlight' : 'Merge';
 };
 
@@ -693,7 +691,7 @@ const gpsInputsFor = (clips: PlannedClip[], avoid: FrameRect | null): Map<string
 
 const updateStampAllButton = () => {
 	const all = settings.stampShowTime && settings.stampShowLocation && settings.stampShowWeather;
-	ui.stampAll.textContent = all ? 'Hide all' : 'Show all';
+	setIconLabel(ui.stampAll, all ? 'square' : 'list-checks', all ? 'Hide all' : 'Show all');
 };
 
 /** Where a clip was filmed: the camera's own location tag, else its matched position on the GPS track. */
@@ -858,23 +856,32 @@ const stampInputFor = (clip: PlannedClip, avoid: FrameRect | null): InfoStampInp
 	};
 };
 
-/** One-line summary of a clip's stamp for the clip list, e.g. "📍 Shibuya, Tokyo · ⛅ 18°C". */
-const stampSummaryOf = (entry: ClipEntry): string | null => {
+interface StampSummaryPart {
+	icon: IconName;
+	text: string;
+}
+
+/** Summary of a clip's stamp for the clip list, e.g. [map-pin] Shibuya, Tokyo · [cloud-sun] 18°C. */
+const stampSummaryOf = (entry: ClipEntry): StampSummaryPart[] | null => {
 	if (!stampEnabled(settings) || !isEligible(entry)) return null;
 	const lookup = stampLookups.get(entry.id);
 	if (!lookup) return null;
-	if (lookup.pending) return '⏳ Looking up place & weather…';
-	const parts: string[] = [];
+	if (lookup.pending) return [{ icon: 'loader', text: 'Looking up place & weather…' }];
+	const parts: StampSummaryPart[] = [];
 	const { info } = lookup;
 	if (settings.stampShowLocation || settings.stampShowWeather) {
-		if (!info.location) parts.push('📍 No location');
-		else if (settings.stampShowLocation) parts.push(`📍 ${info.placeName ?? formatCoordinates(info.location)}`);
+		if (!info.location) parts.push({ icon: 'map-pin', text: 'No location' });
+		else if (settings.stampShowLocation) parts.push({ icon: 'map-pin', text: info.placeName ?? formatCoordinates(info.location) });
 	}
 	if (settings.stampShowWeather && info.location) {
-		parts.push(info.weather ? `${describeWeather(info.weather).icon} ${formatWeather(info.weather)}` : 'No weather data');
+		parts.push(
+			info.weather
+				? { icon: describeWeather(info.weather).icon, text: formatWeather(info.weather) }
+				: { icon: 'cloud', text: 'No weather data' },
+		);
 	}
-	if (settings.stampShowTime && info.timeZone) parts.push(`🕒 ${info.timeZone}`);
-	return parts.length > 0 ? parts.join(' · ') : null;
+	if (settings.stampShowTime && info.timeZone) parts.push({ icon: 'clock', text: info.timeZone });
+	return parts.length > 0 ? parts : null;
 };
 
 const comparePaths = (a: ClipEntry, b: ClipEntry): number =>
@@ -1088,7 +1095,7 @@ const updateOverlayPreviews = () => {
 let playerSeeking = false;
 
 const renderPlayerState = (state: PreviewState) => {
-	ui.playerPlay.textContent = state.playing ? '❚❚ Pause' : '▶ Play';
+	setIconLabel(ui.playerPlay, state.playing ? 'pause' : 'play', state.playing ? 'Pause' : 'Play');
 	ui.playerPlay.disabled = state.count === 0;
 	ui.playerPrev.disabled = state.count === 0;
 	ui.playerNext.disabled = state.count === 0 || state.index >= state.count - 1;
@@ -1096,7 +1103,7 @@ const renderPlayerState = (state: PreviewState) => {
 	ui.playerSeek.max = String(Math.max(0.01, state.duration));
 	if (!playerSeeking) ui.playerSeek.value = String(state.time);
 	ui.playerTime.textContent = `${formatPreviewTime(state.time)} / ${formatPreviewTime(state.duration)}`;
-	ui.playerMute.textContent = state.muted ? '🔇' : '🔊';
+	setIconLabel(ui.playerMute, state.muted ? 'volume-x' : 'volume-2', state.muted ? 'Unmute preview' : 'Mute preview', true);
 	ui.playerMute.setAttribute('aria-pressed', String(state.muted));
 	ui.playerMute.title = state.muted ? 'Unmute preview' : 'Mute preview';
 	ui.playerNote.textContent =
@@ -1194,10 +1201,11 @@ const formatClipTime = (seconds: number): string =>
 	`${Math.floor(seconds / 60)}:${(seconds % 60).toFixed(1).padStart(4, '0')}`;
 
 /** Pill that says what voice removal did with a clip, so a missed voice is never a surprise. */
-const voiceLabel = (report: VoiceReport): { text: string; className: string; title: string } => {
+const voiceLabel = (report: VoiceReport): { icon: IconName; text: string; className: string; title: string } => {
 	if (report.status === 'removed') {
 		return {
-			text: `🔇 Voice removed · ${report.seconds.toFixed(1)}s`,
+			icon: 'mic-off',
+			text: `Voice removed · ${report.seconds.toFixed(1)}s`,
 			className: 'pill-ok',
 			title:
 				`Speech replaced by background sound in ${report.passages.length} passage${report.passages.length === 1 ? '' : 's'}: ` +
@@ -1206,7 +1214,8 @@ const voiceLabel = (report: VoiceReport): { text: string; className: string; tit
 	}
 	if (report.status === 'not-detected') {
 		return {
-			text: '🎙 No voice detected · sound kept',
+			icon: 'mic',
+			text: 'No voice detected · sound kept',
 			className: 'pill-warn',
 			title:
 				'No speech was found, so this clip keeps its original sound. If someone does talk in it, ' +
@@ -1215,11 +1224,12 @@ const voiceLabel = (report: VoiceReport): { text: string; className: string; tit
 	}
 	if (report.status === 'no-audio') {
 		return report.message
-			? { text: '🔈 Audio not decodable · silent', className: 'pill-muted', title: report.message }
-			: { text: '🔈 No audio track', className: 'pill-muted', title: 'This clip has no sound to clean.' };
+			? { icon: 'volume-x', text: 'Audio not decodable · silent', className: 'pill-muted', title: report.message }
+			: { icon: 'volume-x', text: 'No audio track', className: 'pill-muted', title: 'This clip has no sound to clean.' };
 	}
 	return {
-		text: '⚠ Voice removal failed · muted',
+		icon: 'triangle-alert',
+		text: 'Voice removal failed · muted',
 		className: 'pill-bad',
 		title: `${report.message ?? 'Unknown error'}. The clip was muted so no speech leaks into the output.`,
 	};
@@ -1262,14 +1272,14 @@ const render = () => {
 			row.draggable = !merging;
 			const handle = document.createElement('span');
 			handle.className = 'drag-handle';
-			handle.textContent = '⠿';
+			handle.append(icon('grip-vertical'));
 			handle.title = 'Drag to reorder';
 			handle.setAttribute('aria-hidden', 'true');
 			const moveButton = (direction: 'up' | 'down') => {
 				const button = document.createElement('button');
 				button.type = 'button';
 				button.className = 'btn btn-white clip-move-button';
-				button.textContent = direction === 'up' ? '↑' : '↓';
+				button.append(icon(direction === 'up' ? 'chevron-up' : 'chevron-down'));
 				button.disabled = merging || (direction === 'up' ? index === 0 : index === list.length - 1);
 				const label = `Move ${entry.path} ${direction}`;
 				button.title = label;
@@ -1297,7 +1307,7 @@ const render = () => {
 		} else {
 			const placeholder = document.createElement('span');
 			placeholder.className = 'thumb thumb-empty';
-			placeholder.textContent = entry.probe ? '✕' : '…';
+			placeholder.append(icon(entry.probe ? 'image-off' : 'loader'));
 			placeholder.title = entry.probe ? 'No preview frame could be decoded' : 'Reading video…';
 			thumbCell.append(placeholder);
 		}
@@ -1312,15 +1322,21 @@ const render = () => {
 		if (stampSummary) {
 			const meta = document.createElement('span');
 			meta.className = 'clip-meta';
-			meta.textContent = stampSummary;
-			meta.title = stampSummary;
+			stampSummary.forEach((part, partIndex) => {
+				if (partIndex > 0) meta.append(document.createTextNode(' · '));
+				const item = document.createElement('span');
+				item.className = 'clip-meta-part';
+				item.append(icon(part.icon), document.createTextNode(part.text));
+				meta.append(item);
+			});
+			meta.title = stampSummary.map((part) => part.text).join(' · ');
 			nameCell.append(meta);
 		}
 		if (entry.voice) {
 			const voice = voiceLabel(entry.voice);
 			const voicePill = document.createElement('span');
 			voicePill.className = `pill ${voice.className} voice-pill`;
-			voicePill.textContent = voice.text;
+			voicePill.append(icon(voice.icon), document.createTextNode(voice.text));
 			voicePill.title = voice.title;
 			nameCell.append(voicePill);
 		}
@@ -1477,7 +1493,7 @@ const updateSummary = () => {
 			`${probing ? ' · still reading metadata…' : ''}` +
 			(settings.sortKey === 'manual'
 				? ' · order: manual'
-				: ` · order: ${settings.sortKey} ${settings.sortDirection === 'asc' ? '↑' : '↓'}`);
+				: ` · order: ${settings.sortKey} ${settings.sortDirection === 'asc' ? 'ascending' : 'descending'}`);
 	}
 
 	ui.start.disabled = merging || starting || probing || eligible.length === 0;
@@ -2295,10 +2311,13 @@ const togglePreviewFullscreen = async (block: HTMLElement): Promise<void> => {
 };
 
 const updateFullscreenButtons = () => {
-	ui.overlayPreviewFullscreen.textContent =
-		document.fullscreenElement === ui.overlayPreviewBlock ? 'Exit full screen' : 'Full screen';
-	ui.playerFullscreen.textContent =
-		document.fullscreenElement === ui.playerBlock ? 'Exit full screen' : 'Full screen';
+	for (const [button, block] of [
+		[ui.overlayPreviewFullscreen, ui.overlayPreviewBlock],
+		[ui.playerFullscreen, ui.playerBlock],
+	] as const) {
+		const active = document.fullscreenElement === block;
+		setIconLabel(button, active ? 'minimize' : 'maximize', active ? 'Exit full screen' : 'Full screen');
+	}
 };
 
 const bindFullscreenPreview = (
@@ -2631,7 +2650,9 @@ const registerServiceWorker = async () => {
 	});
 
 	try {
-		const registration = await navigator.serviceWorker.register('./sw.js', { scope: './' });
+		// The worker lives at the site root so its scope covers the landing page, sign-in and the app.
+		// updateViaCache 'none' makes every update check fetch sw.js from the server, never a cache.
+		const registration = await navigator.serviceWorker.register('../sw.js', { scope: '../', updateViaCache: 'none' });
 		if ((await waitForActivation(registration)) === 'failed') {
 			setOfflineBadge('Offline: failed', 'warn', 'The service worker could not be installed.');
 			addLog('The offline service worker failed to install, so the app will need the server on every load.', 'warn');
@@ -2670,6 +2691,11 @@ render();
 reportCapabilities();
 void registerServiceWorker();
 void cleanupTemporaryOutputs();
+void initShell({
+	isBusy: () => merging || starting,
+	hasWork: () => entries.length > 0 || gpsTrack !== null,
+	log: addLog,
+});
 
 /**
  * Small hook used by the automated browser test (and handy for debugging):

@@ -1,0 +1,10 @@
+# Test history
+
+One line per `npm test` run.
+
+| Run at | Result | Passed | Failed | Skipped | Type check | Audit | Node.js |
+| --- | --- | ---: | ---: | ---: | --- | --- | --- |
+| 2026-11-28T08:07:58.588Z | PASS | 149 | 0 | 1 | ok | 0 high/critical | v26.13.0 |
+| 2026-11-28T08:18:13.717Z | PASS | 149 | 0 | 1 | ok | 0 high/critical | v26.13.0 |
+| 2026-11-28T08:26:38.579Z | PASS | 153 | 0 | 1 | ok | 0 high/critical | v26.13.0 |
+| 2026-11-28T08:28:48.379Z | PASS | 153 | 0 | 1 | ok | 0 high/critical | v26.13.0 |

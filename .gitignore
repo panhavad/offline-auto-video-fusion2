@@ -4,6 +4,9 @@ dist/
 coverage/
 *.tsbuildinfo
 
+# Server data (accounts, sessions) - never commit
+data/
+
 # Local media and generated video files
 test media/
 *.mp4

@@ -1,76 +1,71 @@
-# Ports come from .env (copy .env.example to .env). The defaults below only
-# apply when a variable is missing, so the file stays usable without one.
+# The app listens on port 80 inside the container and publishes no host ports: it is reached
+# through the external `tunnel_net` network (for example by a Cloudflare tunnel or a reverse proxy
+# container on that network). Create the network once with:  docker network create tunnel_net
 #
-# The project name is pinned so the updater container - which sees the checkout
-# under a different path - drives exactly the same stack as the host does.
+# Images are always built locally from the Dockerfile (pull_policy: build); nothing but the Node
+# base image is ever pulled.
 name: auto-video-fusion
 
 services:
-  # Production-like static build served by nginx: http://localhost:${APP_PORT}
+  # Production server: landing page, sign-in, the app and its API on port 80.
   app:
     build:
       context: .
       target: runtime
     image: auto-video-fusion:latest
+    pull_policy: build
     container_name: auto-video-fusion
-    ports:
-      - "${APP_PORT:-8080}:80"
     restart: unless-stopped
+    expose:
+      - "80"
+    environment:
+      PORT: "80"
+      # Behind a tunnel or proxy: true = the proxy appends X-Forwarded-For (right-most entry is used),
+      # cloudflare = Cloudflare / cloudflared sets CF-Connecting-IP. HTTPS comes from X-Forwarded-Proto.
+      TRUST_PROXY: ${TRUST_PROXY:-true}
+      COOKIE_SECURE: ${COOKIE_SECURE:-auto}
+      SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-168}
+      LOGIN_MAX_ATTEMPTS: ${LOGIN_MAX_ATTEMPTS:-5}
+      LOGIN_WINDOW_MINUTES: ${LOGIN_WINDOW_MINUTES:-15}
+      # Optional: create the first administrator at startup instead of using the setup code.
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      TZ: ${TZ:-UTC}
+    volumes:
+      # Accounts, sessions and the landing-page setting.
+      - app_data:/data
+    # Lets the unprivileged server user bind port 80 (already the default on current Docker).
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: "0"
+    networks:
+      - tunnel_net
 
-  # Vite dev server with hot reload: docker compose --profile dev up dev
+  # Vite dev server with hot reload and the real API:  docker compose --profile dev up dev
+  # (For day-to-day development `npm run dev` on the host is lighter; see README.)
   dev:
     build:
       context: .
       target: dev
     image: auto-video-fusion-dev:latest
+    pull_policy: build
     container_name: auto-video-fusion-dev
     profiles: ["dev"]
-    # Host and container side stay identical so the URL Vite prints is the one
-    # that actually works from the host.
-    ports:
-      - "${DEV_PORT:-5173}:${DEV_PORT:-5173}"
+    expose:
+      - "80"
     volumes:
       - .:/app
       # Keep the image's node_modules (built for Linux) instead of the host's.
       - /app/node_modules
     environment:
-      - CHOKIDAR_USEPOLLING=true
-      - DEV_PORT=${DEV_PORT:-5173}
-    command: ["npm", "run", "dev", "--", "--host", "0.0.0.0"]
+      CHOKIDAR_USEPOLLING: "true"
+      DEV_PORT: "80"
+      DATA_DIR: /app/data
+    networks:
+      - tunnel_net
 
-  # Continuous deployment: watches the git remote and rebuilds + restarts `app`
-  # whenever the tracked branch gets a new commit.
-  #   docker compose --profile autoupdate up -d updater
-  # Opt-in on purpose - without the profile nothing on the host is ever changed
-  # behind your back.
-  updater:
-    build:
-      context: .
-      target: updater
-    image: auto-video-fusion-updater:latest
-    container_name: auto-video-fusion-updater
-    profiles: ["autoupdate"]
-    restart: unless-stopped
-    environment:
-      # Which ref to follow and how often to look for new commits (seconds).
-      UPDATE_REMOTE: ${UPDATE_REMOTE:-origin}
-      UPDATE_BRANCH: ${UPDATE_BRANCH:-main}
-      UPDATE_INTERVAL: ${UPDATE_INTERVAL:-300}
-      # Services rebuilt and restarted after a successful pull.
-      UPDATE_SERVICES: ${UPDATE_SERVICES:-app}
-      # Remove the images a rebuild leaves dangling.
-      UPDATE_PRUNE: ${UPDATE_PRUNE:-true}
-      # Discard local modifications instead of skipping the update.
-      UPDATE_FORCE_RESET: ${UPDATE_FORCE_RESET:-false}
-      # Rebuild once at startup even when the checkout is already current.
-      UPDATE_DEPLOY_ON_START: ${UPDATE_DEPLOY_ON_START:-false}
-      # true runs a single cycle and exits, for `docker compose run` from cron.
-      UPDATE_ONCE: ${UPDATE_ONCE:-false}
-      TZ: ${TZ:-UTC}
-    volumes:
-      # The checkout it pulls into and builds from.
-      - .:/repo
-      # The host daemon it builds and restarts containers with.
-      - /var/run/docker.sock:/var/run/docker.sock
-      # For a private repo over SSH, mount a deploy key read-only:
-      # - ${HOME}/.ssh:/root/.ssh:ro
+volumes:
+  app_data:
+
+networks:
+  tunnel_net:
+    external: true

@@ -8,10 +8,13 @@ const virtualId = 'virtual:app-version';
 const resolvedVirtualId = `\0${virtualId}`;
 const trackedPaths = [
 	'index.html',
+	'app/index.html',
+	'login/index.html',
 	'package.json',
 	'package-lock.json',
 	'public',
 	'scripts',
+	'server',
 	'src',
 	'tsconfig.json',
 	'vite.config.ts',
@@ -36,7 +39,7 @@ const isTrackedFile = (file) => {
 	);
 };
 
-const appVersion = () => {
+export const appVersion = () => {
 	const packageJson = JSON.parse(readFileSync(resolve(projectRoot, 'package.json'), 'utf8'));
 	if (typeof packageJson.version !== 'string' || packageJson.version.length === 0) {
 		throw new Error('package.json must contain a non-empty version string.');
@@ -60,6 +63,15 @@ export const createVersionTrackerPlugin = () => ({
 	},
 	load(id) {
 		return id === resolvedVirtualId ? `export const APP_VERSION = ${JSON.stringify(appVersion())};` : undefined;
+	},
+	// The server reports this file's version; pages compare it with the one they were built with
+	// to notice a deployment and reload instead of running stale code.
+	generateBundle() {
+		this.emitFile({
+			type: 'asset',
+			fileName: 'version.json',
+			source: JSON.stringify({ version: appVersion(), builtAt: new Date().toISOString() }),
+		});
 	},
 	handleHotUpdate({ file, server }) {
 		if (!isTrackedFile(file)) return;

@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>Sign in - Offline Auto Video Fusion</title>
+		<meta name="theme-color" content="#18211e" />
+		<meta name="app-root" content="../" />
+		<meta name="robots" content="noindex" />
+		<link rel="manifest" href="/manifest.webmanifest" />
+		<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
+		<link rel="icon" href="/icon.svg" type="image/svg+xml" sizes="any" />
+		<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+		<link rel="stylesheet" href="/src/styles.css" />
+		<link rel="stylesheet" href="/src/pages.css" />
+	</head>
+	<body class="page auth-page">
+		<header class="site-header">
+			<a id="home-link" class="site-brand" href="../">
+				<img src="/icon.svg" alt="" width="32" height="32" />
+				<span>Offline Auto Video Fusion</span>
+			</a>
+			<nav class="site-nav" aria-label="Page">
+				<button id="theme-toggle" class="btn btn-white theme-toggle" type="button">Theme</button>
+			</nav>
+		</header>
+
+		<main class="auth-main">
+			<section class="auth-card" aria-labelledby="auth-title">
+				<div class="auth-card-head">
+					<img src="/icon.svg" alt="" width="56" height="56" />
+					<h1 id="auth-title">Sign in</h1>
+					<p id="auth-subtitle" class="muted">Welcome back. Sign in to open the video merger.</p>
+				</div>
+
+				<form id="login-form" class="auth-form" novalidate>
+					<label class="input-field">
+						<span class="input-label">Username</span>
+						<span class="input-with-icon">
+							<i data-icon="user" aria-hidden="true"></i>
+							<input id="login-username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required />
+						</span>
+					</label>
+					<label class="input-field">
+						<span class="input-label">Password</span>
+						<span class="input-with-icon">
+							<i data-icon="lock" aria-hidden="true"></i>
+							<input id="login-password" name="password" type="password" autocomplete="current-password" required />
+							<button class="input-action" type="button" data-toggle-password="login-password" aria-label="Show password"><i data-icon="eye" aria-hidden="true"></i></button>
+						</span>
+					</label>
+					<p id="login-message" class="form-message hidden" role="alert"></p>
+					<button id="login-submit" class="btn btn-green btn-large btn-block" type="submit"><i data-icon="log-in" aria-hidden="true"></i><span>Sign in</span></button>
+				</form>
+
+				<form id="setup-form" class="auth-form hidden" novalidate>
+					<p class="notice"><i data-icon="info" aria-hidden="true"></i><span>No accounts exist yet. Create the administrator account with the one-time setup code printed in the server log.</span></p>
+					<label class="input-field">
+						<span class="input-label">Setup code</span>
+						<span class="input-with-icon">
+							<i data-icon="key-round" aria-hidden="true"></i>
+							<input id="setup-code" name="setupCode" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX" required />
+						</span>
+					</label>
+					<label class="input-field">
+						<span class="input-label">Administrator username</span>
+						<span class="input-with-icon">
+							<i data-icon="user" aria-hidden="true"></i>
+							<input id="setup-username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required />
+						</span>
+					</label>
+					<label class="input-field">
+						<span class="input-label">Password (at least 8 characters)</span>
+						<span class="input-with-icon">
+							<i data-icon="lock" aria-hidden="true"></i>
+							<input id="setup-password" name="password" type="password" autocomplete="new-password" minlength="8" required />
+							<button class="input-action" type="button" data-toggle-password="setup-password" aria-label="Show password"><i data-icon="eye" aria-hidden="true"></i></button>
+						</span>
+					</label>
+					<label class="input-field">
+						<span class="input-label">Repeat password</span>
+						<span class="input-with-icon">
+							<i data-icon="lock" aria-hidden="true"></i>
+							<input id="setup-confirm" name="confirm" type="password" autocomplete="new-password" minlength="8" required />
+						</span>
+					</label>
+					<p id="setup-message" class="form-message hidden" role="alert"></p>
+					<button id="setup-submit" class="btn btn-green btn-large btn-block" type="submit"><i data-icon="shield-check" aria-hidden="true"></i><span>Create administrator</span></button>
+				</form>
+
+				<p id="offline-note" class="notice hidden"><i data-icon="wifi-off" aria-hidden="true"></i><span>The server cannot be reached. Connect to the network to sign in.</span></p>
+			</section>
+			<p class="auth-version"><i data-icon="tag" aria-hidden="true"></i><span id="login-version">-</span></p>
+		</main>
+
+		<script type="module" src="/src/pages/login.ts"></script>
+	</body>
+</html>

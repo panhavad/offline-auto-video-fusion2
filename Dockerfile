@@ -1,68 +1,62 @@
 # syntax=docker/dockerfile:1
 
+# Every stage starts from the same Node base image. The application image itself is always built
+# locally from this file (docker compose uses pull_policy: build), so it is never looked up on
+# Docker Hub and can never fail with a missing-image error.
+ARG NODE_IMAGE=node:22-alpine
+
 # ---------------------------------------------------------------------------
-# deps - install node modules once so they can be reused by dev and build.
+# deps - install node modules once so they can be reused by dev, build and test.
 # ---------------------------------------------------------------------------
-FROM node:22-alpine AS deps
+FROM ${NODE_IMAGE} AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 
 # ---------------------------------------------------------------------------
-# dev - Vite dev server with hot reload (sources are bind-mounted by compose).
-# The listening port comes from DEV_PORT (see .env.example); 5173 is the default
-# that vite.config.ts falls back to, so EXPOSE documents that same default.
+# dev - Vite dev server with hot reload and the real API (sources are bind-mounted by compose).
 # ---------------------------------------------------------------------------
-FROM node:22-alpine AS dev
+FROM ${NODE_IMAGE} AS dev
 WORKDIR /app
-ENV NODE_ENV=development
+ENV NODE_ENV=development DEV_PORT=80
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
-EXPOSE 5173
+EXPOSE 80
 CMD ["npm", "run", "dev", "--", "--host", "0.0.0.0"]
 
 # ---------------------------------------------------------------------------
-# build - produce dist/ including the generated offline service worker.
+# build - produce dist/ (landing, sign-in and app pages + the offline service worker).
 # ---------------------------------------------------------------------------
-FROM node:22-alpine AS build
+FROM ${NODE_IMAGE} AS build
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN npm run build
 
 # ---------------------------------------------------------------------------
-# runtime - nginx serving the static bundle. No backend, no data leaves here.
+# test - type check, functional tests, security tests and a dependency audit.
+# The runtime stage copies the report from here, so an image is only produced when every test
+# passed: security testing always happens before deployment.
 # ---------------------------------------------------------------------------
-FROM nginx:1.27-alpine AS runtime
-COPY docker/nginx.conf /etc/nginx/conf.d/default.conf
-COPY --from=build /app/dist /usr/share/nginx/html
-# Files under public/ are copied verbatim from the build context, so they keep the
-# permissions they had on the host. A checkout made with a restrictive umask (common
-# on NAS boxes) leaves them unreadable for the unprivileged nginx worker, which then
-# answers 403 for the manifest and icons. Normalise to 644 files / 755 directories.
-RUN chmod 644 /etc/nginx/conf.d/default.conf \
-	&& chmod -R a=rX,u+w /usr/share/nginx/html
-EXPOSE 80
-HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
-	CMD wget -q -O /dev/null http://127.0.0.1/ || exit 1
-CMD ["nginx", "-g", "daemon off;"]
+FROM build AS test
+RUN npm test
 
 # ---------------------------------------------------------------------------
-# updater - polls the git remote and redeploys this stack when main moves.
-# It talks to the host Docker daemon through the mounted socket, so it needs
-# the git and docker CLIs but nothing of the app itself.
+# runtime - the Node server (no npm dependencies) serving dist/ and the auth API on port 80.
 # ---------------------------------------------------------------------------
-FROM alpine:3.21 AS updater
-RUN apk add --no-cache \
-	ca-certificates \
-	docker-cli \
-	docker-cli-buildx \
-	docker-cli-compose \
-	git \
-	openssh-client \
-	tzdata
-COPY docker/auto-update.sh /usr/local/bin/auto-update
-RUN chmod 755 /usr/local/bin/auto-update
-ENV REPO_DIR=/repo
-WORKDIR /repo
-ENTRYPOINT ["/usr/local/bin/auto-update"]
+FROM ${NODE_IMAGE} AS runtime
+ENV NODE_ENV=production PORT=80 DATA_DIR=/data DIST_DIR=/app/dist
+WORKDIR /app
+COPY --chown=node:node package.json ./
+COPY --chown=node:node server ./server
+COPY --from=build --chown=node:node /app/dist ./dist
+COPY --from=test --chown=node:node /app/test-reports ./test-reports
+# Files under public/ keep the permissions they had in the build context; a checkout made with a
+# restrictive umask would otherwise be unreadable for the unprivileged server user.
+RUN mkdir -p /data && chown node:node /data && chmod -R a=rX,u+w /app/dist
+USER node
+VOLUME ["/data"]
+EXPOSE 80
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+	CMD wget -q -O /dev/null "http://127.0.0.1:${PORT}/api/health" || exit 1
+CMD ["node", "server/index.mjs"]

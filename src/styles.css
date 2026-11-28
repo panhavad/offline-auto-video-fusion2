@@ -98,9 +98,19 @@ h2 {
 }
 
 .logo {
-	font-size: 1.35rem;
-	color: var(--green);
-	line-height: 1;
+	display: block;
+	width: 30px;
+	height: 30px;
+	border-radius: 7px;
+}
+
+/* SVG icons (Lucide). Sized from the font so they line up with the text next to them. */
+.icon {
+	display: inline-block;
+	flex-shrink: 0;
+	width: 1.1em;
+	height: 1.1em;
+	vertical-align: -0.18em;
 }
 
 .tagline {
@@ -348,19 +358,53 @@ main {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	width: 1.25em;
-	min-width: 1.25em;
-	height: 1.25em;
+	width: 1.15em;
+	min-width: 1.15em;
+	height: 1.15em;
 	color: var(--green-hi);
-	font-size: 1.05em;
-	font-weight: 700;
-	line-height: 1;
-	text-transform: none;
-	letter-spacing: normal;
+	stroke-width: 2.2;
+	vertical-align: -0.2em;
 }
 
-.control-icon-text {
-	font-family: Georgia, serif;
+.badges {
+	align-items: center;
+}
+
+.badges .pill .icon {
+	width: 0.95em;
+	height: 0.95em;
+}
+
+.clip-meta-part {
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
+}
+
+.clip-meta-part .icon,
+.voice-pill .icon {
+	width: 1em;
+	height: 1em;
+}
+
+.drag-handle .icon,
+.thumb-empty .icon {
+	width: 1.2em;
+	height: 1.2em;
+}
+
+.col-check .control-icon {
+	color: var(--muted);
+}
+
+.player-seek-icon {
+	color: var(--muted);
+}
+
+.gps-info legend {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
 }
 
 .field-title {
@@ -1003,7 +1047,8 @@ tbody tr.active {
 }
 
 .drag-handle {
-	display: inline-block;
+	display: inline-flex;
+	align-items: center;
 	margin-right: 4px;
 	color: var(--muted);
 	cursor: grab;
@@ -1194,11 +1239,22 @@ tbody tr.excluded .thumb {
 }
 
 footer {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: center;
+	gap: 8px 18px;
 	border-top: 1px solid var(--line);
 	padding: 14px 24px;
 	color: var(--muted);
 	font-size: 0.78rem;
 	text-align: center;
+}
+
+footer > span {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
 }
 
 @media (max-width: 760px) {

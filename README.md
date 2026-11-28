@@ -2,16 +2,26 @@
 
 Merge every video in a local folder into one file — entirely in the browser.
 Nothing is uploaded, nothing is installed, and once the page has been loaded it keeps working
-even when the server is gone.
+even when the server is gone. A small built-in server adds sign-in, an administrator area and a
+public landing page around the tool.
 
 ![Offline Auto Video Fusion — main screen](docs/screenshots/01-app-overview.png)
 
 ## Contents
 
+- [Quick start (local development)](#quick-start-local-development)
 - [Quick start with Docker](#quick-start-with-docker)
-  - [Automatic updates from git](#automatic-updates-from-git)
-- [Quick start without Docker](#quick-start-without-docker)
-- [Automatic version tracking](#automatic-version-tracking)
+- [Accounts, sign-in and administration](#accounts-sign-in-and-administration)
+- [Landing page](#landing-page)
+- [Onboarding tour](#onboarding-tour)
+- [Themes, icons and version](#themes-icons-and-version)
+- [Updates reach users immediately](#updates-reach-users-immediately)
+- [Architecture](#architecture)
+  - [System structure](#system-structure)
+  - [Component communication](#component-communication)
+  - [Feature workflows](#feature-workflows)
+- [Security](#security)
+- [Testing](#testing)
 - [Using the app](#using-the-app)
 - [Highlight reels](#highlight-reels)
 - [Deployment](#deployment)
@@ -26,166 +36,423 @@ even when the server is gone.
 - [Browser support](#browser-support)
 - [Project layout](#project-layout)
 
-## Quick start with Docker
+## Quick start (local development)
 
-The app is a static bundle: the image builds it with Node and serves it with nginx. There is no
-backend and no database — the container only hands out HTML, CSS, JS and the service worker.
-
-```bash
-cp .env.example .env              # ports live here; .env is git-ignored
-docker compose up -d --build      # build the bundle and serve it
-# open http://localhost:8080      (or whatever APP_PORT you set)
-docker compose logs -f app        # follow nginx logs
-docker compose down               # stop and remove the container
-```
-
-On Windows: `Copy-Item .env.example .env`.
-
-### Ports are configured in `.env`
-
-All ports come from environment variables, so changing them is a local-only edit that can never be
-pushed by accident. [`.env.example`](.env.example) is the tracked template; `.env` is ignored by
-both git and Docker.
-
-| Variable | Default | Used by |
-| --- | --- | --- |
-| `APP_PORT` | `8080` | host port of the nginx container (`docker compose up app`) |
-| `DEV_PORT` | `5173` | Vite dev server — the `dev` compose service *and* `npm run dev` |
-| `PREVIEW_PORT` | `4173` | `npm run preview` |
-| `UPDATE_*`, `TZ` | see below | the optional [auto-update service](#automatic-updates-from-git) |
-
-Every variable has a fallback baked into [`docker-compose.yml`](docker-compose.yml) and
-[`vite.config.ts`](vite.config.ts), so the project still runs when `.env` is missing — a fresh
-clone works before anything is copied. Shell variables take precedence over the file, which is
-handy for a one-off run or for CI:
+The lightest way to work on the app is the Vite dev server on the host — no container needed. It
+mounts the real server code as middleware, so sign-in, the administrator area, the landing-page
+switch and the page gate all behave exactly as in production.
 
 ```bash
-APP_PORT=3000 docker compose up -d --build     # http://localhost:3000
+npm install
+cp .env.example .env    # optional: ports and server options (PowerShell: Copy-Item .env.example .env)
+npm run dev             # http://localhost:5173 (or $DEV_PORT)
 ```
 
-### Development container (hot reload)
+On the first start the terminal prints a one-time **setup code**. Open the app, choose *Sign in*,
+enter the code and create the administrator account. Accounts live in `./data` (git-ignored).
 
-```bash
-docker compose --profile dev up dev            # Vite dev server on http://localhost:$DEV_PORT
-```
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Vite dev server with hot reload and the full API |
+| `npm run build` | Bundles the three pages and generates the offline service worker into `dist/` |
+| `npm start` | Production server: serves `dist/` and the API on `$PORT` (default `80`) |
+| `npm run preview` | Serves `dist/` through Vite on `$PREVIEW_PORT` (default `4173`), also with the API |
+| `npm test` | Type check, all automated tests including the security tests, dependency audit; writes [`test-reports/`](test-reports/test-report.md) |
+| `npm run typecheck` | TypeScript only |
 
-The `dev` service bind-mounts the repository into the container, so edits on the host reload
-instantly. `node_modules` stays inside the container (an anonymous volume shadows the host copy),
-so a Windows/macOS host never leaks incompatible native binaries into the Linux image. `DEV_PORT` is
-passed into the container and used on both sides of the mapping, so the URL Vite prints is the one
-that works from the host.
+Port `80` usually needs elevated rights on a workstation, so run the production server locally on
+another port: `PORT=8080 npm start` (PowerShell: `$env:PORT=8080; npm start`).
 
-### Automatic updates from git
+### Configuration
 
-The `updater` service watches the git remote and redeploys the app on its own: when `main` gets a
-new commit it pulls it, rebuilds the image and restarts the container. Deploy from a **clone**
-(not from an unpacked archive) and start it with its profile:
-
-```bash
-git clone https://github.com/panhavad/offline-auto-video-fusion2.git
-cd offline-auto-video-fusion2
-cp .env.example .env
-docker compose up -d --build app                     # the app itself
-docker compose --profile autoupdate up -d updater    # keep it up to date
-docker compose logs -f updater                       # watch what it does
-```
-
-Nothing happens without that profile, so a plain `docker compose up -d` never changes the host
-behind your back. One update cycle does exactly this:
-
-1. `git fetch` the tracked branch (`UPDATE_REMOTE`/`UPDATE_BRANCH`, default `origin`/`main`).
-2. Stop here when the remote has not moved and the current commit is already deployed.
-3. Fast-forward the checkout to the remote commit and log the commits that arrived.
-4. `docker compose build app`, then `docker compose up -d app`.
-5. Record the deployed commit and delete the images the rebuild left dangling.
-
-Because the container is only replaced *after* the image builds, a broken commit never takes the
-running app down: the failure is logged, the old container keeps serving, and the deployment is
-retried on the next cycle until it succeeds. The browser picks the new version up on the next
-reload — `index.html` and `sw.js` are served with `no-cache`.
+All options are environment variables with safe defaults; [`.env.example`](.env.example) documents
+every one. `.env` is ignored by git and Docker.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `UPDATE_REMOTE` | `origin` | remote to fetch from |
-| `UPDATE_BRANCH` | `main` | branch to follow |
-| `UPDATE_INTERVAL` | `300` | seconds between two checks |
-| `UPDATE_SERVICES` | `app` | compose services to rebuild and restart (space separated) |
-| `UPDATE_PRUNE` | `true` | remove the dangling images a rebuild replaces |
-| `UPDATE_FORCE_RESET` | `false` | discard local modifications instead of skipping the update |
-| `UPDATE_DEPLOY_ON_START` | `false` | rebuild once at startup even without a new commit |
-| `UPDATE_ONCE` | `false` | run a single cycle and exit — useful from cron |
-| `TZ` | `UTC` | time zone of the updater's log timestamps |
+| `PORT` | `80` | port of the production server (`npm start`, container) |
+| `DATA_DIR` | `data` | where accounts, sessions and settings are stored |
+| `TRUST_PROXY` | `false` (`true` in compose) | `true`: right-most `X-Forwarded-For` entry is the client; `cloudflare`: `CF-Connecting-IP`; HTTPS from `X-Forwarded-Proto` |
+| `COOKIE_SECURE` | `auto` | `auto` sets `Secure` on the session cookie for HTTPS requests; `true`/`false` force it |
+| `SESSION_TTL_HOURS` | `168` | sign-in lifetime; extended while the user is active |
+| `LOGIN_MAX_ATTEMPTS` / `LOGIN_WINDOW_MINUTES` | `5` / `15` | failed sign-ins per account before it is locked for the window |
+| `ADMIN_USERNAME` / `ADMIN_PASSWORD` | empty | create the first administrator at startup instead of using a setup code |
+| `SETUP_CODE` | random | fixed setup code (automation); normally a random one is printed to the log |
+| `DEV_PORT` / `PREVIEW_PORT` | `5173` / `4173` | Vite dev and preview ports |
 
-Good to know:
+## Quick start with Docker
 
-- **Your work is never overwritten.** Local commits (a diverged branch) or edited tracked files stop
-  the update with a warning that names the files; set `UPDATE_FORCE_RESET=true` on a deployment
-  clone that must always match the remote. Differences that are only line endings — what a checkout
-  made on Windows looks like to the Linux container — are not treated as local work.
-- **It needs the Docker socket.** `/var/run/docker.sock` is mounted so the updater can build and
-  restart containers, which is root-equivalent access to the host. Run it only on a machine where
-  you trust the repository it follows, and prefer a dedicated deployment clone.
-- **Private repositories** need credentials in the container: uncomment the `~/.ssh` mount in
-  [`docker-compose.yml`](docker-compose.yml) and use an SSH remote, or embed a token in the HTTPS
-  remote URL of the clone.
-- **It never updates itself.** Only `UPDATE_SERVICES` is rebuilt, so a commit that changes the
-  updater itself is applied the next time you run
-  `docker compose --profile autoupdate up -d --build updater`.
-- **Prefer cron?** `docker compose --profile autoupdate run --rm -e UPDATE_ONCE=true updater` runs
-  exactly one cycle and exits.
-- **Upgrading an older deployment.** The compose project name is now pinned to `auto-video-fusion`
-  so the host and the updater drive the same stack. If the app was started from an older checkout,
-  run `docker compose down` (or `docker rm -f auto-video-fusion`) once before the first
-  `docker compose up -d app`, otherwise Compose reports that the container name is already in use.
+The image is built locally from the [`Dockerfile`](Dockerfile); compose uses `pull_policy: build`,
+so the application image is never looked up on Docker Hub (only the `node:22-alpine` base image is
+pulled). The container listens on port **80** internally and publishes **no host ports**: it joins
+the external Docker network `tunnel_net`, where a tunnel (for example `cloudflared`) or a reverse
+proxy container reaches it at `http://auto-video-fusion:80`.
+
+```bash
+docker network create tunnel_net          # once per host
+cp .env.example .env                      # optional settings (ADMIN_USERNAME / ADMIN_PASSWORD, ...)
+docker compose up -d --build              # build (runs all tests first) and start
+docker compose logs app                   # shows the one-time setup code on first start
+docker compose down                       # stop (accounts stay in the app_data volume)
+```
+
+There is no auto-updater: deploy a new version by pulling the repository and running
+`docker compose up -d --build` again. Users get the new version on their next request (see
+[Updates reach users immediately](#updates-reach-users-immediately)).
 
 ### What is in the image
 
 | Stage | Base | Purpose |
 | --- | --- | --- |
 | `deps` | `node:22-alpine` | `npm ci` once, reused by the other stages |
-| `dev` | `node:22-alpine` | Vite dev server, port from `DEV_PORT` |
+| `dev` | `node:22-alpine` | Vite dev server with the API on port 80 (`docker compose --profile dev up dev`) |
 | `build` | `node:22-alpine` | `npm run build` → `dist/` incl. the generated service worker |
-| `runtime` | `nginx:1.27-alpine` | serves `dist/` on port 80, has a `HEALTHCHECK` |
-| `updater` | `alpine:3.21` | git + docker CLIs for the optional [auto-update service](#automatic-updates-from-git) |
+| `test` | `build` | `npm test`: type check, functional and **security tests**, dependency audit — the build stops here on any failure |
+| `runtime` | `node:22-alpine` | `node server/index.mjs` as the unprivileged `node` user, port 80, `HEALTHCHECK` on `/api/health`, data in the `/data` volume |
 
-The nginx config lives in [`docker/nginx.conf`](docker/nginx.conf). It caches `/assets/*` (content
-hashed by Vite) for a year, forbids caching of `sw.js` and `index.html` so a new deploy is picked up
-on the next reload, serves `manifest.webmanifest` with the right MIME type and gzips text assets.
+The runtime stage copies the test report out of the `test` stage, so an image can only be produced
+after the security tests passed. The server has no npm dependencies; the runtime image contains
+only `server/`, `dist/` and the report.
 
-The container always listens on port 80 internally — only the published port is configurable — so
-building or running the image without Compose stays straightforward:
+## Accounts, sign-in and administration
 
-```bash
-docker build -t auto-video-fusion .
-docker run --rm -p 8080:80 auto-video-fusion
+- **First administrator.** Either set `ADMIN_USERNAME` and `ADMIN_PASSWORD`, or start without them:
+  the server prints a one-time setup code to its log, and the sign-in page switches to *Create the
+  administrator* until that code is used. Without the code nobody can claim the installation.
+- **Sign-in.** `/login/` — username and password, with icons inside every field and a show/hide
+  password toggle. Usernames are case-insensitive. Sessions are kept in an `HttpOnly`,
+  `SameSite=Strict` cookie and last `SESSION_TTL_HOURS`, extended while the user is active.
+- **Account menu** (top right of the app): take the tour again, change your password (other
+  sessions are signed out), open *Administration* (administrators only), go to the home page,
+  sign out.
+- **Administration** (dialog inside the app): switch the landing page on or off; add users with an
+  initial password and role; promote or demote; reset passwords (signs that user out everywhere);
+  delete users. The last administrator can neither be demoted nor deleted, and nobody can delete
+  their own account.
+- **Offline.** When the server cannot be reached at all, the cached app keeps working for the
+  account that last signed in on that browser, exactly like the tool worked offline before.
+
+![Sign-in page](docs/screenshots/07-sign-in.png)
+
+![Administration dialog](docs/screenshots/08-administration.png)
+
+## Landing page
+
+`/` is a public landing page that introduces the tool and links to sign-in (or straight into the
+app when the visitor is already signed in). It is **enabled by default**. An administrator can turn
+it off under *Administration → Landing page*; the site root then redirects to `/login/`, or to
+`/app/` for signed-in users. The setting is stored on the server and takes effect immediately.
+
+![Landing page](docs/screenshots/06-landing-page.png)
+
+## Onboarding tour
+
+The first time a user signs in, a guided tour highlights each part of the app in turn — source
+folder, settings, overlays, clip list, output and preview, merge, theme, account menu — with
+*Back*, *Next*, *Skip* and keyboard navigation (arrow keys, `Esc`). Completion is stored per user on
+the server, so it does not reappear on another device. The **Tour** button in the header and
+*Take the tour* in the account menu replay it at any time.
+
+![Onboarding tour](docs/screenshots/09-onboarding-tour.png)
+
+## Themes, icons and version
+
+- **Dark and light mode** on every page (landing, sign-in, app), toggled from the header. The choice
+  is stored with the app settings, so all pages agree.
+- **Icons, no emoji.** All icons are [Lucide](https://lucide.dev) SVGs (ISC license) from one shared
+  set in [`src/shared/icon-set.ts`](src/shared/icon-set.ts). Every input field has an icon inside or
+  next to it. The burned-in time/place/weather stamp draws the same vector icons into the video.
+  An automated test fails if an emoji appears anywhere in the code, pages or README.
+- **Version.** The current version (`<package version>+<source fingerprint>`, e.g.
+  `1.0.0+a1b2c3d4e5f6`) and its build date are shown on the sign-in page, in the app header and in
+  the footers. The fingerprint changes whenever application source, server, public assets, build
+  scripts or build configuration change; set the release line with `npm version patch|minor|major`.
+
+## Updates reach users immediately
+
+A deployment is picked up on the very next request, without users clearing caches or cookies:
+
+1. **HTTP caching.** Pages, the manifest, icons and `version.json` are sent with `Cache-Control:
+   no-cache` and an `ETag`, so the browser revalidates them on every use; `sw.js` is `no-store`;
+   only content-hashed files in `/assets/` are cached long-term. API responses are `no-store`.
+2. **Service worker.** Registered with `updateViaCache: 'none'`; it serves hashed assets from its
+   cache and fetches everything else from the network first. API calls and `version.json` always
+   bypass it. A new worker activates immediately and deletes the previous cache.
+3. **Version check.** The app compares the version it was built with to `/api/version` every
+   minute and whenever the tab becomes visible. On a mismatch it updates the service worker and
+   reloads. While a merge is running, or clips or a GPS track are loaded, it shows a *new version
+   available* banner with a *Reload now* button instead, so no work is lost.
+4. **Cookies.** A session cookie the server no longer recognises (expired, revoked, data reset) is
+   answered with `401` plus a cookie that deletes it, so a stale cookie can never pin an old session.
+   Stored settings are sanitised on load, so older saved settings keep working.
+
+## Architecture
+
+### System structure
+
+```mermaid
+flowchart LR
+    subgraph Browser["Browser (user's device)"]
+        direction TB
+        Landing["Landing page<br/>index.html · src/pages/landing.ts"]
+        Login["Sign-in page<br/>login/index.html · src/pages/login.ts"]
+        subgraph App["App page · app/index.html"]
+            Shell["App shell<br/>src/app/shell.ts<br/>session, account menu,<br/>admin dialog, tour, update banner"]
+            Main["Merge UI<br/>src/main.ts"]
+            Preview["Live preview<br/>src/preview-player.ts"]
+        end
+        Worker["Pipeline worker(s)<br/>src/worker/*<br/>probe, decode, composite,<br/>stabilize, blur, encode, mux"]
+        SW["Service worker<br/>dist/sw.js<br/>precache + offline"]
+        Disk[("Local folder<br/>File System Access API")]
+        LS[("localStorage<br/>settings, theme,<br/>stamp cache")]
+    end
+
+    subgraph Server["Node server (container, port 80)"]
+        direction TB
+        Gate["Page gate<br/>server/app.mjs"]
+        API["JSON API /api/*<br/>server/app.mjs"]
+        Auth["Auth primitives<br/>server/auth.mjs<br/>scrypt, tokens, rate limits"]
+        Static["Static files<br/>server/static.mjs<br/>cache rules, gzip, CSP"]
+        Store[("data/store.json<br/>users, sessions, settings")]
+    end
+
+    Ext1["OpenStreetMap Nominatim"]
+    Ext2["Open-Meteo"]
+    Tunnel["Tunnel / reverse proxy<br/>on tunnel_net"]
+
+    Browser -- HTTPS --> Tunnel --> Server
+    Landing & Login & Shell -- fetch --> API
+    Main <-- postMessage --> Worker
+    Main --> Preview
+    Worker -- read / write --> Disk
+    Main --> LS
+    SW -. caches .-> Static
+    Gate --> Static
+    API --> Auth --> Store
+    API --> Store
+    Main -- coordinates + hour only --> Ext1 & Ext2
 ```
 
-## Quick start without Docker
+The server never sees a video: it serves the application, keeps accounts and sessions, and stores
+the landing-page setting. All media processing happens in the browser.
 
+### Component communication
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant U as User
+    participant P as Page (main thread)
+    participant SW as Service worker
+    participant S as Server
+    participant W as Pipeline worker
+    participant FS as Local folder
+
+    U->>P: open /app/
+    P->>SW: navigation request
+    SW->>S: network first (cached copy when offline)
+    S-->>SW: 302 to ../login/ without a session, otherwise app HTML
+    P->>S: GET /api/auth/session (bypasses the service worker)
+    S-->>P: 200 user, or 401 (stale cookie cleared)
+    U->>P: choose folder
+    P->>FS: showDirectoryPicker, list files
+    P->>W: {type: 'probe', id, file} per clip
+    W-->>P: {type: 'probed', result} (metadata + thumbnail)
+    U->>P: start merge
+    P->>W: {type: 'merge', request}
+    loop every clip / frame
+        W-->>P: {type: 'progress'} / {type: 'log'}
+        W-->>P: {type: 'item-done' | 'item-failed'}
+    end
+    W->>FS: stream output in 8 MiB chunks
+    W-->>P: {type: 'done'} (or 'canceled' / 'error')
+    loop every minute and on tab focus
+        P->>S: GET /api/version
+        S-->>P: {version}
+        P->>P: reload when it differs and nothing is loaded (banner otherwise)
+    end
 ```
-npm install
-cp .env.example .env   # optional: only needed to change ports
-npm run build          # bundles the app + generates the offline service worker
-npm run preview        # serve dist/ at http://localhost:4173 ($PREVIEW_PORT)
+
+### Feature workflows
+
+**First start and sign-in**
+
+```mermaid
+flowchart TD
+    A[Server starts] --> B{Any accounts?}
+    B -- yes --> R[Ready]
+    B -- no --> C{ADMIN_USERNAME and<br/>ADMIN_PASSWORD set?}
+    C -- yes --> D[Create administrator] --> R
+    C -- no --> E[Print one-time setup code to the log] --> R
+    R --> F[Visitor opens /login/]
+    F --> G{Setup required?}
+    G -- yes --> H[Create administrator form<br/>setup code + username + password] --> I
+    G -- no --> J[Sign-in form] --> K{Throttled?}
+    K -- yes --> L[429 Retry-After]
+    K -- no --> M{Password correct?<br/>scrypt, constant time}
+    M -- no --> N[401 generic error, count failure]
+    M -- yes --> I[New session: random token,<br/>SHA-256 stored, HttpOnly cookie]
+    I --> O[Redirect to /app/]
 ```
 
-For development: `npm run dev` (http://localhost:5173, or `$DEV_PORT`) and `npm run typecheck`.
+**Page gate and landing page switch**
 
-## Automatic version tracking
+```mermaid
+flowchart TD
+    A[Top-level navigation] --> B{Path}
+    B -- "/" --> C{Landing page enabled?}
+    C -- yes --> D[Serve landing page]
+    C -- no --> E{Signed in?}
+    E -- yes --> F[302 app/]
+    E -- no --> G[302 login/]
+    B -- "/app/" --> H{Signed in?}
+    H -- yes --> I[Serve app]
+    H -- no --> J[302 ../login/]
+    B -- "/login/" --> K{Signed in?}
+    K -- yes --> L[302 ../app/]
+    K -- no --> M[Serve sign-in]
+    N[Admin toggles switch] --> O[PUT /api/admin/settings] --> P[(store.json)] --> C
+```
 
-The version badge is generated automatically as `<package version>+<source fingerprint>`, for
-example `1.0.0+a1b2c3d4e5f6`. The package version remains the human-selected release line, while the
-fingerprint changes whenever application source, public assets, build scripts, or build
-configuration changes. During `npm run dev`, Vite invalidates the virtual version module and
-refreshes the page automatically after a tracked edit. Production builds embed the fingerprint
-that exactly identifies their source state.
+**Onboarding tour**
 
-Set the next release line only when needed with `npm version patch`, `npm version minor`, or
-`npm version major`; routine code changes need no manual version edit.
+```mermaid
+flowchart LR
+    A[App loads, session confirmed] --> B{user.tourCompleted<br/>or seen on this device?}
+    B -- no --> C[Start tour automatically]
+    B -- yes --> D[Idle]
+    D -- Tour button or menu --> C
+    C --> E[Step: spotlight element + card]
+    E -- Next / Back / arrows --> E
+    E -- Finish / Skip / Esc --> F[POST /api/account/tour] --> D
+```
+
+**User administration**
+
+```mermaid
+sequenceDiagram
+    participant A as Administrator
+    participant UI as Admin dialog
+    participant API as /api/admin/*
+    participant ST as store.json
+    A->>UI: open Administration
+    UI->>API: GET settings, GET users
+    API-->>UI: landing flag, users (no password hashes)
+    A->>UI: add user / change role / reset password / delete
+    UI->>API: POST / PATCH / DELETE (same-origin JSON only)
+    API->>API: require admin, validate, protect last admin
+    API->>ST: write atomically, revoke affected sessions
+    API-->>UI: result, list refreshed
+```
+
+**Merge and highlight pipeline**
+
+```mermaid
+flowchart LR
+    A[Folder scan] --> B[Probe pool<br/>metadata, dates, location, thumbnail]
+    B --> C[Clip list<br/>filter, sort, manual order]
+    C --> D{Output mode}
+    D -- Full merge --> E[Plan: trimmed clips<br/>+ optional intro teaser]
+    D -- Highlight reel --> F[Plan: one segment per clip<br/>fitted into max length]
+    E & F --> G[Render lanes in parallel]
+    G --> H[Demux + hardware decode]
+    H --> I[Stabilize?] --> J[Face blur?] --> K[Composite: framing,<br/>transitions, title, stamp, GPS map]
+    H --> V[Audio: voice removal?<br/>normalize to 48 kHz stereo]
+    K & V --> L[Encoder AVC/HEVC/AV1/VP9 + AAC/Opus]
+    L --> M[MP4 muxer] --> N[Stream into the folder<br/>or offer a download]
+```
+
+**GPS matching, stamp lookup and offline use**
+
+```mermaid
+flowchart TD
+    subgraph GPS
+        G1[Load GPX/KML/GeoJSON/CSV] --> G2[Clip recording time] --> G3[Binary search on the track]
+        G3 --> G4[Interpolate position, altitude, speed]
+        G4 --> G5{Within tolerance?<br/>clock offset? location check}
+        G5 -- yes --> G6[Mini map per frame]
+        G5 -- no --> G7[No map for that clip]
+    end
+    subgraph Stamp
+        S1[Clip location from camera tag or GPS match] --> S2{Cached in localStorage?}
+        S2 -- yes --> S5[Draw time, place, weather with vector icons]
+        S2 -- no --> S3[Nominatim: place name<br/>Open-Meteo: weather at that hour] --> S4[Cache] --> S5
+    end
+    subgraph Offline
+        O1[First visit online] --> O2[Service worker precaches every file]
+        O2 --> O3[Server unreachable] --> O4[Pages and assets from cache]
+        O4 --> O5[Last signed-in user keeps working offline]
+    end
+```
+
+## Security
+
+Security testing runs before every deployment: the Docker `test` stage runs `npm test`, and the
+runtime image cannot be built unless it passes. The suite in
+[`tests/security.test.mjs`](tests/security.test.mjs) covers:
+
+| Area | Protection | Verified by tests |
+| --- | --- | --- |
+| Passwords | scrypt (N=16384, r=8, p=1) with a random salt, constant-time comparison, NFKC normalisation | hashes only in the data file, never in responses |
+| Sessions | 256-bit random token; only its SHA-256 is stored; `HttpOnly`, `SameSite=Strict`, `Secure` over HTTPS; sliding expiry; revoked on password reset, role change and deletion | forged and expired cookies rejected and cleared |
+| Brute force | attempts counted before the password check (no parallel bypass); per-account and per-address limits (`429` + `Retry-After`), setup code throttled; only the proxy-appended `X-Forwarded-For` entry (or `CF-Connecting-IP` in `cloudflare` mode) is trusted | lockout, password spraying, parallel guesses, spoofed forwarding headers |
+| User enumeration | identical response and timing work for unknown users and wrong passwords | same status and message |
+| CSRF | state changes require same-origin `Origin` (or `Sec-Fetch-Site`) and a JSON body; no CORS | foreign / `null` origin, `text/plain`, preflight |
+| Authorization | admin endpoints require the admin role; last administrator protected | user cannot read users, change settings or self-promote |
+| Headers | CSP on pages (`script-src 'self'`, no eval, `frame-ancestors 'none'`), `nosniff`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, COOP/CORP, HSTS over HTTPS | present on pages and API |
+| Input | 16 KB body limit, strict JSON, username whitelist, path traversal and dotfile blocking, malformed URLs | traversal variants, `.env`, oversized and malformed bodies |
+| Container | runs as the unprivileged `node` user, no host ports, data in a volume with `0600` file mode | file mode (POSIX) |
+| Dependencies | `npm audit` of production dependencies on every test run; high or critical findings fail it | audit section of the report |
+
+The render worker gets no CSP because OpenCV.js builds functions at runtime; it only ever loads the
+application's own bundled code.
+
+## Testing
+
+`npm test` runs everything and saves the report inside the project:
+
+- [`test-reports/test-report.md`](test-reports/test-report.md) — the latest run, every test listed
+- [`test-reports/test-report.json`](test-reports/test-report.json) — the same, machine readable
+- [`test-reports/history.md`](test-reports/history.md) — one line per run
+
+Run it after every feature that is added or removed. The suites:
+
+| Suite | File | Covers |
+| --- | --- | --- |
+| API and features | `tests/server-api.test.mjs` | setup, sign-in/out, sessions, tour flag, landing switch and page gate, user administration, password change, data-file compatibility |
+| Security | `tests/security.test.mjs` | see [Security](#security) |
+| Static serving and caching | `tests/static.test.mjs` | cache rules, ETag/304, gzip, service worker headers, 404 |
+| Project requirements | `tests/requirements.test.mjs` | no emoji anywhere, an icon next to every input, version/theme/tour/admin hooks, Docker rules (`tunnel_net`, no ports, no updater, local builds, tests before runtime) |
+| Type check | `tsc --noEmit` | the whole front end |
+
+### Latest test summary
+
+- **Result:** PASS
+- **Run at:** 2026-11-28T08:28:48.379Z
+- **Node.js:** v26.13.0 (win32-x64)
+
+| Check | Passed | Failed | Skipped | Time |
+| --- | ---: | ---: | ---: | ---: |
+| TypeScript type check | 1 | 0 | 0 | 7.0 s |
+| Project requirements | 80 | 0 | 0 | 0.2 s |
+| Security | 33 | 0 | 1 | 4.7 s |
+| API and features | 32 | 0 | 0 | 2.7 s |
+| Static serving and caching | 8 | 0 | 0 | 0.1 s |
+| **All automated tests** | **153** | **0** | **1** | **15.5 s** |
+
+Dependency audit (production dependencies):
+
+| Critical | High | Moderate | Low |
+| ---: | ---: | ---: | ---: |
+| 0 | 0 | 0 | 0 |
+
+High or critical findings fail the run.
+
+Full details: [test-reports/test-report.md](test-reports/test-report.md).
 
 ## Using the app
 
-Open the page in Chrome or Edge. The badge in the header tells you whether the offline cache is
+Sign in and open the app in Chrome or Edge (see [Accounts](#accounts-sign-in-and-administration)). The badge in the header tells you whether the offline cache is
 ready; a second badge appears if the browser is missing a required capability.
 
 **1 · Pick the source folder.** *Choose folder* opens the native directory picker; tick *Include
@@ -252,7 +519,7 @@ with the selected mini map size, corner, opacity and information fields in the s
 
 **3 · Review the clips.** Each clip is probed in a worker: resolution, orientation, duration, dates
 and a decoded thumbnail. Sort by name, modified or created date (ascending/descending), or pick
-*Manual order* and arrange the clips yourself by dragging rows (⠿ handle) or with the ↑ ↓ buttons —
+*Manual order* and arrange the clips yourself by dragging rows by their grip handle or with the up and down buttons —
 **the list order is exactly the order in which clips are concatenated** — and untick anything you do
 not want. Manual order starts from the order shown before switching and survives a *Rescan* (newly
 found clips are appended at the end); picking another folder starts over in name order.
@@ -264,8 +531,8 @@ short 9:16 or 16:9 clip with a moment of every video — see [Highlight reels](#
 The live preview next to it plays the output exactly as it will be encoded, straight from the local
 files and without encoding anything: the frame has the output's real shape and orientation, and it
 shows the clip order, cropping or blurred-background framing, transitions, title style and GPS mini
-map. ▶ / ❚❚ (or a click on the picture) plays and pauses, ⏮ ⏭ jump between clips, the slider scrubs
-through the timeline, 🔊 mutes and *Full screen* enlarges it. Stabilization, face privacy and voice privacy are
+map. *Play* / *Pause* (or a click on the picture) plays and pauses, *Previous* and *Next* jump between
+clips, the slider scrubs through the timeline, the speaker button mutes and *Full screen* enlarges it. Stabilization, face privacy and voice privacy are
 only applied while rendering. A clip the browser's `<video>` element cannot play (for example an
 unusual codec) is shown as a placeholder for its duration but still renders normally.
 
@@ -347,13 +614,16 @@ video*). The live preview plays the teaser too.
 
 ## Deployment
 
-The build output in `dist/` is fully static — any web server or object storage works. The container
-above is only a convenient, reproducible way to do it.
-
 **Serve it from a secure context.** WebCodecs and the File System Access API are only available on
-`https://` or on `http://localhost`. Testing on `http://localhost:$APP_PORT` is fine; exposing the
-container on a LAN IP over plain HTTP is not — put a TLS-terminating reverse proxy in front of it
-(`8080` below is the `APP_PORT` from your `.env`):
+`https://` or on `http://localhost`. The compose setup expects a TLS-terminating tunnel or reverse
+proxy on the external `tunnel_net` network that forwards to `http://auto-video-fusion:80`, for
+example a Cloudflare tunnel (`cloudflared`) whose public hostname points at that service. Behind a
+Cloudflare tunnel set `TRUST_PROXY=cloudflare` (client address from `CF-Connecting-IP`); behind a
+single reverse proxy that appends to `X-Forwarded-For`, keep the compose default `TRUST_PROXY=true`.
+Either way the client address is used for rate limiting and `X-Forwarded-Proto` for the `Secure`
+cookie flag. Spoofed headers sent by the client itself are ignored.
+
+A plain nginx in front works too (it must be attached to `tunnel_net`):
 
 ```nginx
 server {
@@ -363,8 +633,9 @@ server {
     ssl_certificate_key /etc/letsencrypt/live/fusion.example.com/privkey.pem;
 
     location / {
-        proxy_pass http://127.0.0.1:8080;
+        proxy_pass http://auto-video-fusion:80;
         proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
     }
 }
@@ -372,25 +643,19 @@ server {
 
 Other notes:
 
-- **Subfolders work.** Vite is configured with `base: './'`, so the bundle can be served from
-  `https://example.com/tools/fusion/` without a rebuild.
-- **Ports are per-machine.** Set `APP_PORT` in `.env` (git-ignored) or in the deploy environment;
-  nothing about the host is baked into a tracked file.
-- **Deploying a new version** only requires replacing the container or the files. `sw.js` and
-  `index.html` are served with `no-cache`, so the next reload installs the new precache and drops
-  the old one. The [`updater` service](#automatic-updates-from-git) does this automatically on every
-  commit pushed to `main`.
-- **The container is stateless.** No volumes, no user data, nothing to back up — videos never leave
-  the machine that runs the browser. It also runs read-only if you want:
-  `docker run --read-only --tmpfs /var/cache/nginx --tmpfs /var/run -p 8080:80 auto-video-fusion`.
-- **Static hosting** (GitHub Pages, S3, Netlify, …): upload `dist/` and make sure `sw.js` is not
-  cached aggressively.
+- **Deploying a new version:** `git pull && docker compose up -d --build`. The build runs the test
+  suite first; a failing test leaves the running container untouched.
+- **Data.** Accounts, sessions and the landing-page setting live in the `app_data` volume
+  (`/data/store.json`). Back it up with
+  `docker run --rm -v auto-video-fusion_app_data:/data -v "$PWD":/backup alpine cp /data/store.json /backup/`.
+  Older data files load in newer versions; missing fields get their defaults.
+- **Without Docker:** `npm ci && npm run build && PORT=8080 npm start` behind any TLS proxy.
+- **Subfolders work.** Pages reference their assets relatively and server redirects are relative,
+  so the app can live under `https://example.com/tools/fusion/` when the proxy strips the prefix.
 - **File permissions.** Everything under `public/` is copied into `dist/` with the permissions it
-  had in the checkout, so a clone made with a restrictive umask (common on NAS boxes) can leave
-  `manifest.webmanifest` and the icons unreadable for the unprivileged nginx worker — it answers
-  `403` and the offline badge reports `Offline: incomplete`. The `runtime` image normalises the
-  modes itself; when copying `dist/` somewhere by hand, do the same:
-  `chmod -R a=rX,u+w dist`.
+  had in the checkout, so a clone made with a restrictive umask (common on NAS boxes) can leave the
+  manifest and icons unreadable. The `runtime` image normalises the modes itself; when copying
+  `dist/` somewhere by hand, do the same: `chmod -R a=rX,u+w dist`.
 
 ## What it does
 
@@ -496,7 +761,6 @@ threads rather than added as a serial step in front of the merge.
 merged unstabilized and a warning is logged; the same happens if OpenCV fails to load. Stabilization
 is never allowed to cost you a clip.
 
-
 ## GPS matching
 
 With a timestamped GPS track loaded, each clip is placed on the route by its recording time
@@ -526,7 +790,6 @@ With a timestamped GPS track loaded, each clip is placed on the route by its rec
 
 The summary line shows how many clips matched (for example *6/7 clips matched, clock +9 h*), and
 the merge log lists how each clip was placed.
-
 
 ## Face privacy
 
@@ -569,7 +832,6 @@ The bundled model is
 [OpenCV](https://github.com/opencv/opencv) project, redistributed under the BSD-style license
 reproduced in the file's own header.
 
-
 ## Voice privacy
 
 *Voice privacy* keeps a clip's background sound — wind, traffic, water, a crowd — and takes out the
@@ -598,8 +860,8 @@ no speech is recognised.
 | *Remove voices (strict)* | Detects quieter and more distant voices, bridges longer pauses, adds wider margins, and replaces the whole speech band inside each passage. |
 
 **Every clip says what happened.** After rendering, the clip list shows a pill per clip:
-*🔇 Voice removed · 6.2s* (hover for the exact passages), *🎙 No voice detected · sound kept*,
-*🔈 No audio track*, or *⚠ Voice removal failed · muted*. The log ends with a summary naming the
+*Voice removed · 6.2s* (hover for the exact passages), *No voice detected · sound kept*,
+*No audio track*, or *Voice removal failed · muted*, each with its own icon. The log ends with a summary naming the
 clips that were cleaned and — as a warning — the ones whose sound was **not** changed because no
 voice was found, so you can check those or re-run them in strict mode. If the analysis itself
 fails, the clip is muted rather than published with the conversation in it.
@@ -609,18 +871,17 @@ as speech and replaced too. A voice that is far away and barely above the backgr
 by the default mode — that is what *strict* and the per-clip report are for. **Listen to the output
 before publishing.**
 
-
 ## Time, location & weather stamp
 
 An optional box burned into a corner of the video, with three lines that can be switched on
 independently (or all at once with *Show all*):
 
-- **🕒 Date & time** — the clip's recording time, advancing with every frame, shown in the local
+- **Date & time** (clock icon) — the clip's recording time, advancing with every frame, shown in the local
   time zone of the place where it was filmed (from the weather lookup), else this device's zone.
-- **📍 Location** — the place name, e.g. *Sangkat Boeng Keng Kang Ti Muoy, Phnom Penh, Cambodia*,
+- **Location** (map pin icon) — the place name, e.g. *Sangkat Boeng Keng Kang Ti Muoy, Phnom Penh, Cambodia*,
   or the coordinates when no name can be looked up.
-- **⛅ Weather** — temperature, conditions, humidity and wind at that hour, e.g.
-  *26°C · Overcast · 💧 83% · 💨 6 km/h*.
+- **Weather** (an icon for the conditions) — temperature, conditions, humidity and wind at that hour, e.g.
+  *26°C · Overcast · Humidity 83% · Wind 6 km/h*.
 
 A clip's location comes from the camera's own location tag (iPhone, most Android phones), or — when
 a GPS file is loaded — from its matched position on the track (see [GPS matching](#gps-matching)).
@@ -633,7 +894,6 @@ and weather from [Open-Meteo](https://open-meteo.com/) (forecast model for recen
 reanalysis archive for older ones); neither needs an account. Only the coordinates and the hour are
 sent — never a video or its sound. Results are cached in local storage, so a folder that was looked
 up once renders the same stamp offline; without a network the stamp shows the time and coordinates.
-
 
 ### Mixed audio formats
 
@@ -656,13 +916,14 @@ continues — a bad audio track never costs you the video.
 ## Offline
 
 `npm run build` runs `scripts/build-sw.mjs`, which hashes every file in `dist/` and writes a
-service worker that precaches all of them. Load the page once over HTTP(S); afterwards the shell,
-the worker bundle and the codec logic are served from the cache. Verified by shutting the server
-down completely and merging clips with the page still open (and after a reload).
+service worker that precaches all of them (the landing page, sign-in and the app). Load the app once
+over HTTP(S); afterwards the pages, the worker bundle and the codec logic are served from the cache,
+and the account that last signed in on that browser keeps working without the server.
 
 Entries are stored one at a time instead of with `cache.addAll`, which is atomic: a single asset the
 server refuses to serve would otherwise abort the whole install and leave the page with no worker at
-all. The worker reports its progress to the page, so the badge in the header shows what is going on:
+all. Redirects are never stored. The worker reports its progress to the page, so the badge in the
+header shows what is going on:
 
 | Badge | Meaning |
 | --- | --- |
@@ -693,8 +954,15 @@ The app must be served from a secure context (`https://` or `http://localhost`).
 ## Project layout
 
 ```
-index.html                     UI markup
-src/styles.css                 black & white theme
+index.html                     landing page (/)
+login/index.html               sign-in and first-start administrator setup (/login/)
+app/index.html                 the merge tool, account menu and dialogs (/app/)
+src/pages/landing.ts           landing page behaviour (theme, version, sign-in or open-app button)
+src/pages/login.ts             sign-in and setup forms
+src/app/shell.ts               session check, account menu, password and admin dialogs, tour, update banner
+src/shared/                    API client, icon set + DOM icons, theme, version, tour, update watcher
+src/styles.css                 app theme (light and dark)
+src/pages.css                  landing, sign-in, menus, dialogs, switch and tour styles
 src/main.ts                    folder scanning, clip list, settings, progress UI
 src/preview-player.ts          live output preview (two <video> elements composited on a canvas)
 src/worker/pipeline.worker.ts  probing, the render lanes, and the encode → mux stage
@@ -708,21 +976,31 @@ src/lib/stabilizer.ts          optical-flow motion analysis, trajectory smoothin
 src/lib/face-blur.ts           Haar face detection, box tracking, and the blur/pixelate pass
 src/lib/voice-removal.ts       speech detection (band level + cepstral pitch) and STFT voice replacement
 src/lib/info-stamp.ts          time / location / weather stamp drawing
+src/lib/canvas-icons.ts        draws the shared vector icons onto a canvas (used by the stamp)
 src/lib/place-weather.ts       place-name (Nominatim) and weather (Open-Meteo) lookups with a local cache
 src/assets/                    the bundled face detection model (OpenCV Haar cascade)
 src/lib/opencv.ts              lazy OpenCV.js loader (isolates its thenable module object)
 src/lib/audio.ts               normalizes any channel layout / sample rate to 48 kHz stereo
 src/lib/video-date.ts          recording time (CreateDate / Media created) and embedded location
-src/lib/gps-match.ts           clip ↔ GPS matching: nearest-neighbour, interpolation, clock correction
+src/lib/gps-match.ts           clip-to-GPS matching: nearest-neighbour, interpolation, clock correction
 src/lib/                       formatting helpers and persisted settings
 src/dev/test-media.ts          dev-only fixture generator (not part of the bundle)
+server/index.mjs               production entry point (static files + API on $PORT)
+server/app.mjs                 API routes, page gate, sessions, setup and administration
+server/auth.mjs                scrypt hashing, tokens, validation, rate limiter
+server/static.mjs              static serving: cache rules, ETag, gzip, security headers, traversal guard
+server/store.mjs               JSON data file with atomic writes and forward-compatible loading
+server/config.mjs              environment configuration
 scripts/build-sw.mjs           generates dist/sw.js with the precache manifest
+scripts/dev-api-plugin.mjs     mounts the server into `vite` and `vite preview`
+scripts/version-tracker.mjs    version fingerprint (virtual module + dist/version.json)
+scripts/run-tests.mjs          runs all checks and writes test-reports/
 scripts/build-icons.mjs        regenerates public/favicon.ico and the PNG icons from icon.svg (`npm run icons`)
-Dockerfile                     deps → dev / build → nginx runtime, plus the updater image
-docker-compose.yml             `app` (nginx), `dev` (Vite) and `updater` services, ports from .env
-.env.example                   port and auto-update template — copy to .env (git-ignored)
-docker/nginx.conf              static serving, caching and gzip rules
-docker/auto-update.sh          the update loop: fetch → fast-forward → rebuild → restart
+tests/                         API, security, static serving and project-rule tests (node:test)
+test-reports/                  latest test report and run history
+Dockerfile                     deps → dev / build → test → runtime (Node, port 80)
+docker-compose.yml             `app` and optional `dev` services on the external tunnel_net network
+.env.example                   configuration template — copy to .env (git-ignored)
 docs/screenshots/              images used by this README
 ```
 

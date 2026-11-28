@@ -1,0 +1,671 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>Offline Auto Video Fusion</title>
+		<meta name="description" content="Merge every video in a local folder into one file. Runs entirely in your browser - offline, nothing is uploaded." />
+		<meta id="theme-color" name="theme-color" content="#18211e" />
+		<meta name="app-root" content="../" />
+		<link rel="manifest" href="/manifest.webmanifest" />
+		<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
+		<link rel="icon" href="/icon.svg" type="image/svg+xml" sizes="any" />
+		<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+		<link rel="stylesheet" href="/src/styles.css" />
+		<link rel="stylesheet" href="/src/pages.css" />
+	</head>
+	<body class="auth-pending">
+		<div id="auth-splash" class="auth-splash" role="status" aria-live="polite">
+			<img src="/icon.svg" alt="" width="48" height="48" />
+			<span>Checking your session…</span>
+		</div>
+		<div id="update-banner" class="update-banner hidden" role="status" aria-live="polite">
+			<i data-icon="refresh-cw" aria-hidden="true"></i>
+			<span id="update-banner-text">A new version is available.</span>
+			<button id="update-reload" class="btn btn-white" type="button"><i data-icon="refresh-cw" aria-hidden="true"></i>Reload now</button>
+		</div>
+		<header class="topbar">
+			<div class="brand">
+				<img class="logo" src="/icon.svg" alt="" width="30" height="30" />
+				<div>
+					<h1>Offline Auto Video Fusion</h1>
+					<p class="tagline">Merge a whole folder of videos into one file — 100% on your device.</p>
+				</div>
+			</div>
+			<div class="badges">
+				<span id="app-version" class="pill pill-muted" title="Application version and deployment date"><i data-icon="tag" aria-hidden="true"></i><span id="app-version-text">v1.0.0</span></span>
+				<button id="theme-toggle" class="btn btn-white theme-toggle" type="button" aria-pressed="false"><i data-icon="sun" aria-hidden="true"></i><span>Dark mode</span></button>
+				<span id="offline-badge" class="pill pill-muted" title="Offline availability">Offline: checking…</span>
+				<span id="support-badge" class="pill pill-muted hidden" title="Browser capabilities"></span>
+				<button id="tour-button" class="btn btn-white" type="button" title="Show the guided tour again"><i data-icon="compass" aria-hidden="true"></i>Tour</button>
+				<div class="account-menu">
+					<button id="account-button" class="btn btn-white" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="account-dropdown">
+						<i data-icon="circle-user" aria-hidden="true"></i><span id="account-name">Account</span><i data-icon="chevron-down" aria-hidden="true"></i>
+					</button>
+					<div id="account-dropdown" class="menu hidden" role="menu" aria-labelledby="account-button">
+						<div class="menu-header">
+							<span class="muted small">Signed in as</span>
+							<strong id="account-menu-name">-</strong>
+							<span id="account-role" class="pill pill-muted">User</span>
+						</div>
+						<button id="menu-tour" class="menu-item" type="button" role="menuitem"><i data-icon="compass" aria-hidden="true"></i>Take the tour</button>
+						<button id="menu-password" class="menu-item" type="button" role="menuitem"><i data-icon="key-round" aria-hidden="true"></i>Change password</button>
+						<button id="menu-admin" class="menu-item hidden" type="button" role="menuitem"><i data-icon="shield-check" aria-hidden="true"></i>Administration</button>
+						<a id="menu-home" class="menu-item hidden" href="../" role="menuitem"><i data-icon="house" aria-hidden="true"></i>Home page</a>
+						<button id="menu-logout" class="menu-item" type="button" role="menuitem"><i data-icon="log-out" aria-hidden="true"></i>Sign out</button>
+					</div>
+				</div>
+			</div>
+		</header>
+
+		<main>
+			<div class="setup-grid">
+				<section class="panel" id="panel-source">
+					<h2><span class="step">1</span> Source folder</h2>
+					<div class="row">
+						<button id="pick-folder" class="btn btn-green"><i data-icon="folder-open" aria-hidden="true"></i>Choose folder</button>
+						<button id="rescan" class="btn btn-white" disabled><i data-icon="refresh-cw" aria-hidden="true"></i>Rescan</button>
+						<label class="check">
+							<input type="checkbox" id="recursive" />
+							<span><i class="control-icon" data-icon="folder-tree" aria-hidden="true"></i>Include subfolders</span>
+						</label>
+					</div>
+					<p id="folder-info" class="muted">No folder selected. Files are read directly from disk and never uploaded.</p>
+					<div id="fallback-wrap" class="row hidden">
+						<label class="btn btn-white file-btn">
+							<i class="control-icon" data-icon="folder-open" aria-hidden="true"></i>Choose folder (fallback)
+							<input type="file" id="folder-input" multiple accept="video/*" />
+						</label>
+						<span class="muted small">This browser has no File System Access API, so the merged file will be offered as a download instead of being written into the folder.</span>
+					</div>
+				</section>
+
+				<section class="panel" id="panel-settings">
+					<h2><span class="step">2</span> Settings</h2>
+					<div class="settings-grid">
+					<label class="field field-orientation">
+						<span class="field-label"><i class="control-icon" data-icon="smartphone" aria-hidden="true"></i>Orientation</span>
+						<select id="orientation">
+							<option value="landscape">Landscape only</option>
+							<option value="portrait">Portrait only</option>
+							<option value="any">Any orientation</option>
+						</select>
+					</label>
+
+					<label class="field field-max-clip">
+						<span class="field-label"><i class="control-icon" data-icon="timer" aria-hidden="true"></i>Max clip (s)</span>
+						<input type="number" id="max-clip" min="0" max="3600" step="1" />
+					</label>
+
+					<label class="field field-resolution">
+						<span class="field-label"><i class="control-icon" data-icon="monitor" aria-hidden="true"></i>Resolution</span>
+						<select id="resolution">
+							<option value="auto">Auto (match first clip)</option>
+							<option value="2160">2160p (4K)</option>
+							<option value="1440">1440p</option>
+							<option value="1080">1080p</option>
+							<option value="720">720p</option>
+							<option value="480">480p</option>
+						</select>
+					</label>
+
+					<label class="field field-aspect-ratio">
+						<span class="field-label"><i class="control-icon" data-icon="ratio" aria-hidden="true"></i>Aspect ratio</span>
+						<select id="aspect-ratio">
+							<option value="auto">Auto (match first clip)</option>
+							<option value="16:9">16:9 (landscape)</option>
+							<option value="9:16">9:16 (vertical)</option>
+							<option value="4:3">4:3</option>
+							<option value="3:4">3:4</option>
+							<option value="1:1">1:1 (square)</option>
+							<option value="4:5">4:5</option>
+							<option value="21:9">21:9 (cinematic)</option>
+						</select>
+					</label>
+
+					<label class="field">
+						<span class="field-label"><i class="control-icon" data-icon="gauge" aria-hidden="true"></i>Frame rate</span>
+						<select id="frame-rate">
+							<option value="auto">Auto</option>
+							<option value="24">24 fps</option>
+							<option value="25">25 fps</option>
+							<option value="30">30 fps</option>
+							<option value="50">50 fps</option>
+							<option value="60">60 fps</option>
+							<option value="120">120 fps</option>
+						</select>
+					</label>
+
+					<label class="field field-acceleration">
+						<span class="field-label"><i class="control-icon" data-icon="cpu" aria-hidden="true"></i>Acceleration</span>
+						<select id="acceleration" title="How much of this machine the merge may use">
+							<option value="auto">Auto (match this machine)</option>
+							<option value="max">Maximum (use every core)</option>
+							<option value="balanced">Balanced (leave headroom)</option>
+							<option value="safe">Compatibility (single thread)</option>
+						</select>
+					</label>
+
+					<label class="field field-stabilize">
+						<span class="field-label"><i class="control-icon" data-icon="crosshair" aria-hidden="true"></i>Stabilizer</span>
+						<select id="stabilize" title="Software stabilization: smooths out camera shake, at the cost of a second decoding pass">
+							<option value="off">Off (fastest)</option>
+							<option value="light">Light (keeps pans)</option>
+							<option value="standard">Standard</option>
+							<option value="strong">Strong (crops more)</option>
+						</select>
+					</label>
+
+					<label class="field field-face-blur">
+						<span class="field-label"><i class="control-icon" data-icon="scan-face" aria-hidden="true"></i>Face privacy</span>
+						<select id="face-blur" title="Detects human faces on this device and hides them. Adds a detection pass to every frame.">
+							<option value="off">Off (fastest)</option>
+							<option value="blur">Blur faces</option>
+							<option value="strong">Blur faces (strong)</option>
+							<option value="pixelate">Pixelate faces</option>
+						</select>
+					</label>
+
+					<label class="field field-voice-removal">
+						<span class="field-label"><i class="control-icon" data-icon="mic-off" aria-hidden="true"></i>Voice privacy</span>
+						<select id="voice-removal" title="Detects people talking on this device and replaces their voices with the clip's own background sound. Every clip shows whether a voice was found and removed.">
+							<option value="off">Off (keep all sound)</option>
+							<option value="auto">Remove voices, keep background</option>
+							<option value="strict">Remove voices (strict, more sensitive)</option>
+						</select>
+					</label>
+
+					<label id="keep-ratio-wrap" class="check keep-ratio" title="Every clip is shown whole in its own aspect ratio, scaled evenly and centred with black bars where its shape differs from the output frame. Nothing is cropped or stretched, even with a forced aspect ratio or resolution.">
+						<input type="checkbox" id="keep-ratio" />
+						<span><i class="control-icon" data-icon="frame" aria-hidden="true"></i>Keep original ratio (no crop) <span class="muted small">— every clip is shown whole with black bars, never cropped or stretched</span></span>
+					</label>
+					</div>
+				</section>
+			</div>
+
+			<section class="panel" id="panel-overlay">
+				<h2><i class="control-icon" data-icon="type" aria-hidden="true"></i>Text, stamp &amp; GPS overlays</h2>
+				<div class="overlay-layout">
+					<div class="overlay-controls">
+						<h3 class="overlay-group-title"><i class="control-icon" data-icon="type" aria-hidden="true"></i>Text overlay</h3>
+						<div class="text-controls">
+							<label class="field field-title">
+								<span class="field-label"><i class="control-icon" data-icon="case-sensitive" aria-hidden="true"></i>Title text</span>
+								<input type="text" id="title-text" placeholder="Shown on every frame (leave empty for none)" />
+							</label>
+							<label class="field field-title-position">
+								<span class="field-label"><i class="control-icon" data-icon="move" aria-hidden="true"></i>Position</span>
+								<select id="title-position">
+									<option value="top-left">Top left</option>
+									<option value="top-center">Top center</option>
+									<option value="top-right">Top right</option>
+									<option value="middle-left">Middle left</option>
+									<option value="middle-center">Middle center</option>
+									<option value="middle-right">Middle right</option>
+									<option value="bottom-left">Bottom left</option>
+									<option value="bottom-center">Bottom center</option>
+									<option value="bottom-right">Bottom right</option>
+								</select>
+							</label>
+							<label class="field field-title-color">
+								<span class="field-label"><i class="control-icon" data-icon="palette" aria-hidden="true"></i>Color</span>
+								<span class="color-row">
+									<input type="color" id="title-color" aria-label="Title color picker" />
+									<input type="text" id="title-color-hex" spellcheck="false" aria-label="Title color hex value" />
+								</span>
+							</label>
+							<label class="field field-title-size">
+								<span class="field-label"><i class="control-icon" data-icon="ruler" aria-hidden="true"></i>Size (%)</span>
+								<input type="number" id="title-scale" min="2" max="30" step="0.5" />
+							</label>
+							<label class="field field-title-style">
+								<span class="field-label"><i class="control-icon" data-icon="bold" aria-hidden="true"></i>Style</span>
+								<select id="title-style" title="Font style of the title. The bold, caption and meme styles are the ones short-form videos use.">
+									<option value="classic">Classic</option>
+									<option value="bold">Bold outline (TikTok)</option>
+									<option value="caption">Caption box</option>
+									<option value="neon">Neon glow</option>
+									<option value="meme">Meme (Impact)</option>
+									<option value="pop">Pop 3D</option>
+								</select>
+							</label>
+						</div>
+						<hr class="overlay-separator" />
+						<h3 class="overlay-group-title"><i class="control-icon" data-icon="calendar-clock" aria-hidden="true"></i>Time, location &amp; weather stamp <span class="pill pill-muted">Optional</span></h3>
+						<div class="stamp-controls">
+							<div class="stamp-checks" role="group" aria-label="Information shown in the stamp">
+								<label class="check"><input type="checkbox" id="stamp-time" /><span><i class="control-icon" data-icon="clock" aria-hidden="true"></i>Date &amp; time</span></label>
+								<label class="check"><input type="checkbox" id="stamp-location" /><span><i class="control-icon" data-icon="map-pin" aria-hidden="true"></i>Location</span></label>
+								<label class="check"><input type="checkbox" id="stamp-weather" /><span><i class="control-icon" data-icon="cloud-sun" aria-hidden="true"></i>Weather</span></label>
+								<button id="stamp-all" class="btn btn-white" type="button"><i data-icon="list-checks" aria-hidden="true"></i>Show all</button>
+							</div>
+							<label class="field field-stamp-position">
+								<span class="field-label"><i class="control-icon" data-icon="move" aria-hidden="true"></i>Position</span>
+								<select id="stamp-position">
+									<option value="top-left">Top left</option>
+									<option value="top-right">Top right</option>
+									<option value="bottom-left">Bottom left</option>
+									<option value="bottom-right">Bottom right</option>
+								</select>
+							</label>
+							<span id="stamp-status" class="muted small stamp-status">Recording time ticks with the video in the local time of the place. Location comes from the camera or the GPS file.</span>
+							<span class="muted small">Place names (OpenStreetMap) and weather (Open-Meteo) are looked up online from the coordinates and hour only; the videos never leave this device.</span>
+						</div>
+						<hr class="overlay-separator" />
+						<h3 class="overlay-group-title"><i class="control-icon" data-icon="map-pinned" aria-hidden="true"></i>GPS mini map <span class="pill pill-muted">Optional</span></h3>
+						<div class="gps-controls">
+							<div class="field field-gps-file">
+								<span class="field-label"><i class="control-icon" data-icon="file-up" aria-hidden="true"></i>GPS data file</span>
+								<div class="row">
+									<label class="btn btn-white file-btn">
+										<i data-icon="upload" aria-hidden="true"></i>Choose GPS file
+										<input type="file" id="gps-file" accept=".gpx,.kml,.csv,.json,.geojson,application/gpx+xml,text/csv,application/json" />
+									</label>
+									<button id="gps-clear" class="btn btn-white hidden" type="button"><i data-icon="x" aria-hidden="true"></i>Remove</button>
+								</div>
+								<span id="gps-status" class="muted small">GPX, KML, GeoJSON or CSV</span>
+							</div>
+							<div class="gps-control-row">
+								<label class="field field-gps-position">
+									<span class="field-label"><i class="control-icon" data-icon="move" aria-hidden="true"></i>Position</span>
+									<select id="gps-position">
+										<option value="top-left">Top left</option>
+										<option value="top-right">Top right</option>
+										<option value="bottom-left">Bottom left</option>
+										<option value="bottom-right">Bottom right</option>
+									</select>
+								</label>
+								<label class="field field-gps-size">
+									<span class="field-label"><i class="control-icon" data-icon="ruler" aria-hidden="true"></i>Size (% of video width)</span>
+									<input type="number" id="gps-size" min="15" max="50" step="1" />
+								</label>
+								<label class="field field-gps-background">
+									<span class="field-label"><i class="control-icon" data-icon="map" aria-hidden="true"></i>Background</span>
+									<select id="gps-background">
+										<option value="plain">Plain</option>
+										<option value="map">Offline map</option>
+									</select>
+								</label>
+							</div>
+							<label class="field field-gps-rotation">
+								<span class="field-label"><i class="control-icon" data-icon="rotate-cw" aria-hidden="true"></i>Map rotation (clockwise) <output id="gps-rotation-value" for="gps-rotation">0°</output></span>
+								<input type="range" id="gps-rotation" min="0" max="359" step="1" />
+								<span class="rotation-marks" aria-hidden="true"><span>0°</span><span>90°</span><span>180°</span><span>270°</span><span>359°</span></span>
+								<span class="muted small">The offline map background is illustrative; no map tiles are downloaded.</span>
+							</label>
+							<label class="field field-gps-opacity">
+								<span class="field-label"><i class="control-icon" data-icon="blend" aria-hidden="true"></i>Map opacity <output id="gps-opacity-value" for="gps-opacity">90%</output></span>
+								<input type="range" id="gps-opacity" min="10" max="100" step="1" />
+								<span class="rotation-marks" aria-hidden="true"><span>10%</span><span>50%</span><span>100%</span></span>
+							</label>
+							<label class="field field-gps-tolerance">
+								<span class="field-label"><i class="control-icon" data-icon="hourglass" aria-hidden="true"></i>Time match tolerance</span>
+								<select id="gps-tolerance">
+									<option value="0">Exact track time only</option>
+									<option value="1">± 1 minute</option>
+									<option value="5">± 5 minutes</option>
+									<option value="15">± 15 minutes</option>
+									<option value="30">± 30 minutes</option>
+									<option value="60">± 1 hour</option>
+									<option value="180">± 3 hours</option>
+								</select>
+								<span class="muted small">Clips recorded this long before the first or after the last GPS fix snap to the nearest end of the route. Positions between fixes are always interpolated.</span>
+							</label>
+							<fieldset class="gps-info">
+								<legend><i class="control-icon" data-icon="list-ordered" aria-hidden="true"></i>Information shown (top to bottom)</legend>
+								<div id="gps-info-list" class="gps-info-list">
+									<div class="gps-info-item" data-gps-info="altitude">
+										<label class="check"><input type="checkbox" id="gps-show-altitude" /><span><i class="control-icon" data-icon="mountain" aria-hidden="true"></i>Altitude graph</span></label>
+										<span class="gps-order-actions"><button class="btn btn-white gps-order-button" type="button" data-direction="up" aria-label="Move altitude graph up"><i data-icon="chevron-up" aria-hidden="true"></i></button><button class="btn btn-white gps-order-button" type="button" data-direction="down" aria-label="Move altitude graph down"><i data-icon="chevron-down" aria-hidden="true"></i></button></span>
+									</div>
+									<div class="gps-info-item" data-gps-info="distance">
+										<label class="check"><input type="checkbox" id="gps-show-distance" /><span><i class="control-icon" data-icon="route" aria-hidden="true"></i>Distance</span></label>
+										<span class="gps-order-actions"><button class="btn btn-white gps-order-button" type="button" data-direction="up" aria-label="Move distance up"><i data-icon="chevron-up" aria-hidden="true"></i></button><button class="btn btn-white gps-order-button" type="button" data-direction="down" aria-label="Move distance down"><i data-icon="chevron-down" aria-hidden="true"></i></button></span>
+									</div>
+									<div class="gps-info-item" data-gps-info="date-time" title="Shows the video's own recording time for each frame">
+										<label class="check"><input type="checkbox" id="gps-show-date-time" /><span><i class="control-icon" data-icon="calendar-clock" aria-hidden="true"></i>Date &amp; time</span></label>
+										<span class="gps-order-actions"><button class="btn btn-white gps-order-button" type="button" data-direction="up" aria-label="Move date and time up"><i data-icon="chevron-up" aria-hidden="true"></i></button><button class="btn btn-white gps-order-button" type="button" data-direction="down" aria-label="Move date and time down"><i data-icon="chevron-down" aria-hidden="true"></i></button></span>
+									</div>
+									<div class="gps-info-item" data-gps-info="speed">
+										<label class="check"><input type="checkbox" id="gps-show-speed" /><span><i class="control-icon" data-icon="gauge" aria-hidden="true"></i>Speed</span></label>
+										<span class="gps-order-actions"><button class="btn btn-white gps-order-button" type="button" data-direction="up" aria-label="Move speed up"><i data-icon="chevron-up" aria-hidden="true"></i></button><button class="btn btn-white gps-order-button" type="button" data-direction="down" aria-label="Move speed down"><i data-icon="chevron-down" aria-hidden="true"></i></button></span>
+									</div>
+									<div class="gps-info-item" data-gps-info="coordinates">
+										<label class="check"><input type="checkbox" id="gps-show-coordinates" /><span><i class="control-icon" data-icon="crosshair" aria-hidden="true"></i>Coordinates</span></label>
+										<span class="gps-order-actions"><button class="btn btn-white gps-order-button" type="button" data-direction="up" aria-label="Move coordinates up"><i data-icon="chevron-up" aria-hidden="true"></i></button><button class="btn btn-white gps-order-button" type="button" data-direction="down" aria-label="Move coordinates down"><i data-icon="chevron-down" aria-hidden="true"></i></button></span>
+									</div>
+								</div>
+							</fieldset>
+						</div>
+					</div>
+					<div id="overlay-preview-block" class="preview-block">
+						<div class="preview-heading"><span id="overlay-preview-label" class="muted small">16:9 preview</span><button id="overlay-preview-fullscreen" class="btn btn-white preview-fullscreen" type="button"><i data-icon="maximize" aria-hidden="true"></i>Full screen</button></div>
+						<canvas id="overlay-preview" class="preview-canvas output-preview" width="640" height="360" aria-label="Title and GPS overlay preview"></canvas>
+						<span id="overlay-preview-note" class="muted small">Follows the selected aspect ratio, title style, and GPS placement.</span>
+					</div>
+				</div>
+			</section>
+
+			<section class="panel" id="panel-clips">
+				<h2><span class="step">3</span> Clips <span id="clip-count" class="pill pill-muted">0</span></h2>
+				<div class="row">
+					<label class="field inline">
+						<span class="field-label"><i class="control-icon" data-icon="arrow-up-down" aria-hidden="true"></i>Sort by</span>
+						<select id="sort-key">
+							<option value="name">Name</option>
+							<option value="modified">Modified date</option>
+							<option value="created">Created date</option>
+							<option value="manual">Manual order</option>
+						</select>
+					</label>
+					<button id="sort-dir" class="btn btn-white" title="Toggle sort direction">Ascending</button>
+					<button id="select-all" class="btn btn-white"><i data-icon="square-check" aria-hidden="true"></i>Select all</button>
+					<button id="select-none" class="btn btn-white"><i data-icon="square" aria-hidden="true"></i>Select none</button>
+					<span id="probe-status" class="muted small"></span>
+				</div>
+				<p id="manual-order-hint" class="muted small hidden">Drag rows by their grip handle, or use the up and down buttons, to set the merge order.</p>
+				<div class="table-wrap">
+					<table id="clip-table">
+						<thead>
+							<tr>
+								<th class="col-check"><i class="control-icon" data-icon="square-check" aria-hidden="true"></i><span class="sr-only">Include</span></th>
+								<th class="col-order">#</th>
+								<th class="col-thumb">Preview</th>
+								<th>Name</th>
+								<th>Size</th>
+								<th>Resolution</th>
+								<th>Orientation</th>
+								<th>Length</th>
+								<th>Created</th>
+								<th>Modified</th>
+								<th>Status</th>
+							</tr>
+						</thead>
+						<tbody id="clip-rows"></tbody>
+					</table>
+					<p id="clip-empty" class="muted empty-note">Choose a folder to list its videos.</p>
+				</div>
+			</section>
+
+			<section class="panel" id="panel-output">
+				<h2><span class="step">4</span> Output &amp; preview</h2>
+				<div class="output-layout">
+					<div class="output-controls">
+						<div class="choice-group" role="radiogroup" aria-label="What to create">
+							<label class="choice">
+								<input type="radio" name="output-mode" id="mode-merge" value="merge" />
+								<span class="choice-body">
+									<span class="choice-title"><i class="control-icon" data-icon="layers" aria-hidden="true"></i>Full merge</span>
+									<span class="choice-note">Every selected clip, back to back</span>
+								</span>
+							</label>
+							<label class="choice">
+								<input type="radio" name="output-mode" id="mode-highlight" value="highlight" />
+								<span class="choice-body">
+									<span class="choice-title"><i class="control-icon" data-icon="sparkles" aria-hidden="true"></i>Highlight reel</span>
+									<span class="choice-note">A short clip of every video for TikTok, Reels &amp; Shorts</span>
+								</span>
+							</label>
+						</div>
+
+						<div id="highlight-controls" class="highlight-controls">
+							<h3 class="overlay-group-title"><i class="control-icon" data-icon="ratio" aria-hidden="true"></i>Highlight format</h3>
+							<div class="choice-group" role="radiogroup" aria-label="Highlight format">
+								<label class="choice choice-format">
+									<input type="radio" name="highlight-format" id="format-vertical" value="9:16" />
+									<span class="choice-body">
+										<span class="format-icon format-icon-vertical" aria-hidden="true"></span>
+										<span class="choice-title">9:16 Vertical</span>
+										<span class="choice-note">TikTok · Instagram Reels · YouTube Shorts</span>
+									</span>
+								</label>
+								<label class="choice choice-format">
+									<input type="radio" name="highlight-format" id="format-landscape" value="16:9" />
+									<span class="choice-body">
+										<span class="format-icon format-icon-landscape" aria-hidden="true"></span>
+										<span class="choice-title">16:9 Landscape</span>
+										<span class="choice-note">YouTube · Facebook · X</span>
+									</span>
+								</label>
+							</div>
+							<div class="highlight-grid">
+								<label class="field field-highlight-seconds">
+									<span class="field-label"><i class="control-icon" data-icon="timer" aria-hidden="true"></i>Seconds per clip</span>
+									<input type="number" id="highlight-seconds" min="0.5" max="10" step="0.5" />
+								</label>
+								<label class="field field-highlight-max">
+									<span class="field-label"><i class="control-icon" data-icon="hourglass" aria-hidden="true"></i>Max length (s)</span>
+									<input type="number" id="highlight-max" min="5" max="180" step="1" />
+								</label>
+								<label class="field">
+									<span class="field-label"><i class="control-icon" data-icon="scissors" aria-hidden="true"></i>Take from</span>
+									<select id="highlight-pick" title="Which part of each clip goes into the reel">
+										<option value="middle">Middle of each clip</option>
+										<option value="start">Start of each clip</option>
+										<option value="end">End of each clip</option>
+									</select>
+								</label>
+								<label class="field">
+									<span class="field-label"><i class="control-icon" data-icon="crop" aria-hidden="true"></i>Framing</span>
+									<select id="highlight-framing" title="How clips that do not match the format are fitted">
+										<option value="blur">Blurred background (keeps the whole picture)</option>
+										<option value="crop">Crop to fill</option>
+									</select>
+								</label>
+								<label class="field">
+									<span class="field-label"><i class="control-icon" data-icon="arrow-left-right" aria-hidden="true"></i>Transition</span>
+									<select id="transition" title="Effect at every cut between two clips">
+										<option value="mix">Mix (varies every cut)</option>
+										<option value="zoom">Zoom punch</option>
+										<option value="whip">Whip pan</option>
+										<option value="flash">Flash</option>
+										<option value="glitch">Glitch</option>
+										<option value="spin">Spin</option>
+										<option value="dip">Dip to black</option>
+										<option value="none">Hard cut</option>
+									</select>
+								</label>
+							</div>
+							<p id="highlight-info" class="muted small"></p>
+						</div>
+						<p id="merge-mode-info" class="muted small">The preview plays the merged video exactly as it will be encoded. Switch to <strong>Highlight reel</strong> for a short vertical or landscape clip with transitions.</p>
+						<div id="intro-controls" class="intro-controls">
+							<label class="check intro-toggle" title="Opens the merged video with a quick montage of a moment from every clip, so viewers see everything that is coming before the full video starts.">
+								<input type="checkbox" id="intro-enabled" />
+								<span><i class="control-icon" data-icon="clapperboard" aria-hidden="true"></i><strong>Intro teaser</strong> <span class="muted small">— a quick taste of every clip, then the full video</span></span>
+							</label>
+							<div id="intro-options" class="highlight-grid">
+								<label class="field">
+									<span class="field-label"><i class="control-icon" data-icon="timer" aria-hidden="true"></i>Seconds per clip</span>
+									<input type="number" id="intro-seconds" min="0.5" max="5" step="0.5" />
+								</label>
+								<label class="field">
+									<span class="field-label"><i class="control-icon" data-icon="hourglass" aria-hidden="true"></i>Max intro (s)</span>
+									<input type="number" id="intro-max" min="3" max="60" step="1" />
+								</label>
+								<label class="field">
+									<span class="field-label"><i class="control-icon" data-icon="scissors" aria-hidden="true"></i>Take from</span>
+									<select id="intro-pick" title="Which moment of each clip goes into the teaser">
+										<option value="middle">Middle of each clip</option>
+										<option value="start">Start of each clip</option>
+										<option value="end">End of each clip</option>
+									</select>
+								</label>
+								<label class="field">
+									<span class="field-label"><i class="control-icon" data-icon="arrow-left-right" aria-hidden="true"></i>Transition</span>
+									<select id="intro-transition" title="Effect at every cut of the teaser, including the cut into the full video">
+										<option value="mix">Mix (varies every cut)</option>
+										<option value="zoom">Zoom punch</option>
+										<option value="whip">Whip pan</option>
+										<option value="flash">Flash</option>
+										<option value="glitch">Glitch</option>
+										<option value="spin">Spin</option>
+										<option value="dip">Dip to black</option>
+										<option value="none">Hard cut</option>
+									</select>
+								</label>
+							</div>
+							<p id="intro-info" class="muted small"></p>
+						</div>
+					</div>
+
+					<div id="player-block" class="player-block">
+						<div class="preview-heading">
+							<span id="player-label" class="muted small">Preview</span>
+							<button id="player-fullscreen" class="btn btn-white preview-fullscreen" type="button"><i data-icon="maximize" aria-hidden="true"></i>Full screen</button>
+						</div>
+						<div class="player-stage">
+							<canvas id="player-canvas" class="player-canvas" width="540" height="960" tabindex="0" title="Click to play or pause" aria-label="Live preview of the output video"></canvas>
+						</div>
+						<div class="player-controls">
+							<button id="player-prev" class="btn btn-white player-button" type="button" title="Previous clip" aria-label="Previous clip"><i data-icon="skip-back" aria-hidden="true"></i></button>
+							<button id="player-play" class="btn btn-green player-button player-play" type="button"><i data-icon="play" aria-hidden="true"></i>Play</button>
+							<button id="player-next" class="btn btn-white player-button" type="button" title="Next clip" aria-label="Next clip"><i data-icon="skip-forward" aria-hidden="true"></i></button>
+							<i class="control-icon player-seek-icon" data-icon="film" aria-hidden="true"></i><input type="range" id="player-seek" class="player-seek" min="0" max="1" step="0.01" value="0" aria-label="Preview position" />
+							<span id="player-time" class="player-time">0.0s / 0.0s</span>
+							<button id="player-mute" class="btn btn-white player-button" type="button" title="Mute preview" aria-label="Mute preview" aria-pressed="false"><i data-icon="volume-2" aria-hidden="true"></i></button>
+						</div>
+						<span id="player-note" class="muted small">Stabilization, face and voice privacy are applied when the video is rendered.</span>
+						<label id="player-safe-wrap" class="check small" title="Shades where TikTok, Reels and Shorts draw their own buttons and captions. Only shown in the preview, never rendered.">
+							<input type="checkbox" id="player-safe" />
+							<span><i class="control-icon" data-icon="smartphone" aria-hidden="true"></i>Show app UI zones (header, buttons, caption)</span>
+						</label>
+					</div>
+				</div>
+			</section>
+
+			<section class="panel" id="panel-merge">
+				<h2><span class="step">5</span> <span id="merge-heading">Merge</span></h2>
+				<p id="merge-summary" class="muted">Nothing to merge yet.</p>
+				<div class="row">
+					<button id="start" class="btn btn-green" disabled><i data-icon="play" aria-hidden="true"></i><span id="start-label">Start merge</span></button>
+					<button id="cancel" class="btn btn-red hidden"><i data-icon="x" aria-hidden="true"></i>Cancel</button>
+					<a id="open-output" class="btn btn-green hidden" target="_blank" rel="noopener"><i data-icon="external-link" aria-hidden="true"></i>Open output</a>
+					<a id="download" class="btn btn-orange hidden" download><i data-icon="download" aria-hidden="true"></i>Download result</a>
+				</div>
+
+				<div id="progress-wrap" class="progress-wrap hidden">
+					<div class="progress-track"><div id="progress-bar" class="progress-bar"></div></div>
+					<div class="progress-meta">
+						<span id="progress-percent">0%</span>
+						<span id="progress-current"></span>
+						<span id="progress-eta"></span>
+					</div>
+					<div class="stats">
+						<div><span class="stat-label">Elapsed</span><span id="stat-elapsed">0s</span></div>
+						<div><span class="stat-label">Remaining</span><span id="stat-eta">—</span></div>
+						<div><span class="stat-label">Encoded</span><span id="stat-encoded">0s / 0s</span></div>
+						<div><span class="stat-label">Speed</span><span id="stat-fps">0 fps</span></div>
+						<div><span class="stat-label">Output size</span><span id="stat-bytes">0 B</span></div>
+						<div><span class="stat-label">Clip</span><span id="stat-clip">0 / 0</span></div>
+					</div>
+				</div>
+
+				<div id="log" class="log" aria-live="polite"></div>
+			</section>
+		</main>
+
+		<footer>
+			<span><i data-icon="shield-check" aria-hidden="true"></i>Everything runs locally with WebCodecs. Nothing leaves your machine.</span>
+			<span id="footer-version" class="muted small"></span>
+		</footer>
+
+		<dialog id="password-dialog" class="dialog" aria-labelledby="password-title">
+			<form id="password-form" class="dialog-body" novalidate>
+				<div class="dialog-head">
+					<h2 id="password-title"><i data-icon="key-round" aria-hidden="true"></i>Change password</h2>
+					<button class="icon-button" type="button" data-close aria-label="Close"><i data-icon="x" aria-hidden="true"></i></button>
+				</div>
+				<label class="input-field">
+					<span class="input-label">Current password</span>
+					<span class="input-with-icon"><i data-icon="lock" aria-hidden="true"></i><input type="password" name="currentPassword" autocomplete="current-password" required /></span>
+				</label>
+				<label class="input-field">
+					<span class="input-label">New password</span>
+					<span class="input-with-icon"><i data-icon="key-round" aria-hidden="true"></i><input type="password" name="newPassword" autocomplete="new-password" minlength="8" required /></span>
+				</label>
+				<label class="input-field">
+					<span class="input-label">Repeat new password</span>
+					<span class="input-with-icon"><i data-icon="key-round" aria-hidden="true"></i><input type="password" name="confirmPassword" autocomplete="new-password" minlength="8" required /></span>
+				</label>
+				<p class="form-message hidden" role="alert"></p>
+				<div class="dialog-actions">
+					<button class="btn btn-white" type="button" data-close>Cancel</button>
+					<button class="btn btn-green" type="submit"><i data-icon="check" aria-hidden="true"></i>Update password</button>
+				</div>
+			</form>
+		</dialog>
+
+		<dialog id="admin-dialog" class="dialog dialog-wide" aria-labelledby="admin-title">
+			<div class="dialog-body">
+				<div class="dialog-head">
+					<h2 id="admin-title"><i data-icon="shield-check" aria-hidden="true"></i>Administration</h2>
+					<button class="icon-button" type="button" data-close aria-label="Close"><i data-icon="x" aria-hidden="true"></i></button>
+				</div>
+
+				<section class="admin-section" aria-labelledby="admin-landing-title">
+					<h3 id="admin-landing-title"><i data-icon="layout-template" aria-hidden="true"></i>Landing page</h3>
+					<label class="switch">
+						<input type="checkbox" id="admin-landing" role="switch" />
+						<span class="switch-track" aria-hidden="true"></span>
+						<span class="switch-label"><i data-icon="house" aria-hidden="true"></i>Show the landing page at the site root</span>
+					</label>
+					<p class="muted small">When it is off, visitors to the site root go straight to sign-in, or to the app when they are already signed in.</p>
+					<p id="admin-settings-message" class="form-message hidden" role="status"></p>
+				</section>
+
+				<section class="admin-section" aria-labelledby="admin-users-title">
+					<h3 id="admin-users-title"><i data-icon="users" aria-hidden="true"></i>Users</h3>
+					<div class="table-wrap">
+						<table class="admin-users">
+							<thead>
+								<tr><th>User</th><th>Role</th><th>Created</th><th>Last sign-in</th><th><span class="sr-only">Actions</span></th></tr>
+							</thead>
+							<tbody id="admin-user-rows"></tbody>
+						</table>
+					</div>
+					<form id="admin-add-user" class="admin-add-user" novalidate>
+						<h4><i data-icon="user-plus" aria-hidden="true"></i>Add a user</h4>
+						<div class="admin-add-grid">
+							<label class="input-field">
+								<span class="input-label">Username</span>
+								<span class="input-with-icon"><i data-icon="user" aria-hidden="true"></i><input name="username" autocomplete="off" spellcheck="false" required /></span>
+							</label>
+							<label class="input-field">
+								<span class="input-label">Initial password</span>
+								<span class="input-with-icon"><i data-icon="lock" aria-hidden="true"></i><input type="password" name="password" autocomplete="new-password" minlength="8" required /></span>
+							</label>
+							<label class="input-field">
+								<span class="input-label">Role</span>
+								<span class="input-with-icon"><i data-icon="shield" aria-hidden="true"></i><select name="role"><option value="user">User</option><option value="admin">Administrator</option></select></span>
+							</label>
+							<button class="btn btn-green" type="submit"><i data-icon="user-plus" aria-hidden="true"></i>Add user</button>
+						</div>
+					</form>
+					<p id="admin-users-message" class="form-message hidden" role="status"></p>
+				</section>
+			</div>
+		</dialog>
+
+		<dialog id="reset-dialog" class="dialog" aria-labelledby="reset-title">
+			<form id="reset-form" class="dialog-body" novalidate>
+				<div class="dialog-head">
+					<h2 id="reset-title"><i data-icon="rotate-ccw" aria-hidden="true"></i>Reset password</h2>
+					<button class="icon-button" type="button" data-close aria-label="Close"><i data-icon="x" aria-hidden="true"></i></button>
+				</div>
+				<p class="muted">Set a new password for <strong id="reset-user">-</strong>. Their open sessions are signed out.</p>
+				<label class="input-field">
+					<span class="input-label">New password</span>
+					<span class="input-with-icon"><i data-icon="key-round" aria-hidden="true"></i><input type="password" name="password" autocomplete="new-password" minlength="8" required /></span>
+				</label>
+				<p class="form-message hidden" role="alert"></p>
+				<div class="dialog-actions">
+					<button class="btn btn-white" type="button" data-close>Cancel</button>
+					<button class="btn btn-green" type="submit"><i data-icon="check" aria-hidden="true"></i>Set password</button>
+				</div>
+			</form>
+		</dialog>
+
+		<script type="module" src="/src/main.ts"></script>
+	</body>
+</html>
