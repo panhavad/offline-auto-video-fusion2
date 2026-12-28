@@ -15,6 +15,12 @@ import { fileURLToPath } from 'node:url';
 
 const distDir = fileURLToPath(new URL('../dist', import.meta.url));
 
+/**
+ * Files only face privacy needs. Together they are larger than the rest of the app, so they are
+ * cached when that feature is first used instead of being downloaded by every visitor.
+ */
+const ON_DEMAND = /\/(?:retinaface-|ort-wasm-)[^/]*\.(?:bin|onnx|wasm)$/;
+
 const walk = async (dir) => {
 	const found = [];
 	for (const entry of await readdir(dir, { withFileTypes: true })) {
@@ -38,10 +44,11 @@ const main = async () => {
 	);
 	const hash = createHash('sha256');
 	const assets = [];
+	const onDemand = [];
 
 	for (const file of files.sort()) {
 		const url = `./${relative(distDir, file).split(sep).join(posix.sep)}`;
-		assets.push(url);
+		(ON_DEMAND.test(url) ? onDemand : assets).push(url);
 		hash.update(url);
 		hash.update(await readFile(file));
 	}
@@ -55,6 +62,8 @@ const VERSION = '${version}';
 const CACHE_PREFIX = 'auto-video-fusion-';
 const CACHE_NAME = CACHE_PREFIX + VERSION;
 const PRECACHE = ${JSON.stringify(precache, null, '\t')};
+// Large files that are cached on first use; a new version keeps the copies it can reuse.
+const ON_DEMAND = ${JSON.stringify(onDemand, null, '\t')};
 // Enough parallelism to keep the connection busy without starving the network on a
 // slow NAS link, where a serial precache would look like it had hung.
 const CONCURRENCY = 6;
@@ -111,8 +120,21 @@ const precacheAll = async () => {
 	await broadcast();
 };
 
+// Names carry a content hash, so a copy cached by an older version is still the right file.
+const keepOnDemand = async () => {
+	const cache = await caches.open(CACHE_NAME);
+	for (const url of ON_DEMAND) {
+		const cached = await caches.match(url, { ignoreVary: true });
+		if (cached) await cache.put(url, cached).catch(() => undefined);
+	}
+};
+
 self.addEventListener('install', (event) => {
-	event.waitUntil(precacheAll().then(() => self.skipWaiting()));
+	event.waitUntil(
+		precacheAll()
+			.then(keepOnDemand)
+			.then(() => self.skipWaiting()),
+	);
 });
 
 self.addEventListener('message', (event) => {

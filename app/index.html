@@ -159,7 +159,7 @@
 
 					<label class="field field-face-blur">
 						<span class="field-label"><i class="control-icon" data-icon="scan-face" aria-hidden="true"></i>Face privacy</span>
-						<select id="face-blur" title="Detects human faces on this device and hides them. Adds a detection pass to every frame.">
+						<select id="face-blur" title="Finds human faces with a neural network on this device and hides them, also when they turn away or are far from the camera. Adds an analysis pass to every clip; much faster with a dedicated GPU.">
 							<option value="off">Off (fastest)</option>
 							<option value="blur">Blur faces</option>
 							<option value="strong">Blur faces (strong)</option>
@@ -473,7 +473,7 @@
 						<div id="intro-controls" class="intro-controls">
 							<label class="check intro-toggle" title="Opens the merged video with a quick montage of a moment from every clip, so viewers see everything that is coming before the full video starts.">
 								<input type="checkbox" id="intro-enabled" />
-								<span><i class="control-icon" data-icon="clapperboard" aria-hidden="true"></i><strong>Intro teaser</strong> <span class="muted small">— a quick taste of every clip, then the full video</span></span>
+								<span><i class="control-icon" data-icon="clapperboard" aria-hidden="true"></i><strong>Intro teaser</strong> <span class="muted small">— a quick taste of every clip under a big centred title, then the full video</span></span>
 							</label>
 							<div id="intro-options" class="highlight-grid">
 								<label class="field">

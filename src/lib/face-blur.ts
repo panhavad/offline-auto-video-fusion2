@@ -1,51 +1,34 @@
 /**
- * Automatic face detection and obscuring, built on the Haar cascade classifier that ships with
- * OpenCV (`objdetect`). It runs entirely on-device: the model is bundled with the app, so enabling
- * it never contacts a server and never uploads a frame anywhere.
+ * Automatic face obscuring. It runs entirely on this device: enabling it never uploads a frame.
  *
- * The pipeline per frame is deliberately cheap, because this runs inside the encode loop:
+ * Every clip is handled in two steps:
  *
- * 1. **Detect** on a heavily downscaled copy of the composited frame. Faces are large, coarse
- *    features, so a ~320 px wide grayscale copy finds them just as reliably as the full frame and
- *    is an order of magnitude faster.
- * 2. **Track** the boxes across frames. Haar detection flickers - a face that turns slightly, or
- *    catches a shadow, drops out for a few frames. Boxes therefore survive for a short while after
- *    the detector stops reporting them, which is what stops a face from flashing into view.
- * 3. **Obscure** each box on the full-resolution canvas by resampling it through a tiny buffer.
- *    Downscaling destroys the detail irreversibly; scaling back up smoothly reads as a blur, and
- *    scaling back up without smoothing reads as a pixelation.
- *
- * Detection only runs every few frames. In between, the tracked boxes are reused, which keeps the
- * cost close to that of the blur itself.
+ * 1. **Find** the faces before the clip is encoded. The clip is decoded once at a small size, a
+ *    neural face detector ({@link FaceDetector}) looks at several frames per second - and at the
+ *    frames in between wherever a face moves, appears or disappears - and the detections are
+ *    linked into tracks. Knowing the whole clip in advance is what makes it possible to cover a
+ *    face from just before it is first recognised, and right through a moment in which it is not.
+ * 2. **Obscure** each tracked face while the clip is drawn, by resampling it from the source frame
+ *    through a tiny buffer. Downscaling destroys the detail irreversibly; scaling back up smoothly
+ *    reads as a blur, and scaling back up without smoothing reads as a pixelation.
  */
-import type { CascadeClassifier, Mat, RectVector, Size } from '@techstark/opencv-js';
-import cascadeUrl from '../assets/haarcascade_frontalface_default.xml?url';
-import type { OpenCvRuntime } from './opencv';
+import { CanvasSink } from 'mediabunny';
+import type { InputVideoTrack, VideoSample } from 'mediabunny';
+import type { FaceDetector } from './face-detector';
+import { facesAt, facesChanged, linkFaces, type FaceBox, type FaceKeyframe, type FaceTrack } from './face-track';
 import type { FaceBlurSetting } from '../types';
 
-/** Long edge the detector runs at. Faces are coarse features; more pixels only cost time. */
-const DETECTION_LONG_EDGE = 360;
+/** Seconds between two frames the detector looks at. */
+const SAMPLE_SECONDS = 0.25;
 
-/** Frames between two detection passes. Tracked boxes cover the frames in between. */
-const DETECTION_INTERVAL = 2;
+/** The same while faces are in the picture and all of them stay where they are. */
+const STEADY_SAMPLE_SECONDS = 0.5;
 
-/** Detection passes a box survives without being re-detected, so brief dropouts stay covered. */
-const TRACK_LIFETIME = 6;
+/** Where faces move or change, frames are examined until they are at most this far apart. */
+const CLOSE_SAMPLE_SECONDS = 0.1;
 
-/** Overlap at which a fresh detection is considered to be the same face as a tracked one. */
-const MATCH_OVERLAP = 0.25;
-
-/** Smallest face the detector will report, as a fraction of the detection long edge. */
-const MIN_FACE_FRACTION = 0.06;
-
-/** Haar pyramid step. Smaller finds more faces at more scales, and costs proportionally more. */
-const SCALE_FACTOR = 1.15;
-
-/** Neighbouring detections required to accept a box. Higher rejects more false positives. */
-const MIN_NEIGHBORS = 5;
-
-/** Edge of the square buffer a face region is resampled through. */
-const SCRATCH_EDGE = 96;
+/** Edge of the buffer a face is first reduced to, so its final few cells are true averages. */
+const REDUCED_EDGE = 64;
 
 export const FACE_BLUR_LABELS: Record<FaceBlurSetting, string> = {
 	off: 'off',
@@ -57,16 +40,16 @@ export const FACE_BLUR_LABELS: Record<FaceBlurSetting, string> = {
 interface FaceBlurPreset {
 	/** How far a detected box grows on each side, as a fraction of its size. */
 	padding: number;
-	/** How far the region is downscaled before being drawn back. Higher destroys more detail. */
-	coarseness: number;
+	/** Picture cells left across a face, however large it is on screen. Fewer destroy more detail. */
+	cells: number;
 	/** Hard blocks instead of a smooth blur. */
 	pixelate: boolean;
 }
 
 const PRESETS: Record<Exclude<FaceBlurSetting, 'off'>, FaceBlurPreset> = {
-	blur: { padding: 0.2, coarseness: 18, pixelate: false },
-	strong: { padding: 0.32, coarseness: 34, pixelate: false },
-	pixelate: { padding: 0.2, coarseness: 18, pixelate: true },
+	blur: { padding: 0.22, cells: 6, pixelate: false },
+	strong: { padding: 0.35, cells: 4, pixelate: false },
+	pixelate: { padding: 0.2, cells: 8, pixelate: true },
 };
 
 const isFaceBlurEnabled = (setting: FaceBlurSetting): setting is Exclude<FaceBlurSetting, 'off'> =>
@@ -75,187 +58,170 @@ const isFaceBlurEnabled = (setting: FaceBlurSetting): setting is Exclude<FaceBlu
 export const faceBlurPreset = (setting: FaceBlurSetting): FaceBlurPreset | null =>
 	isFaceBlurEnabled(setting) ? PRESETS[setting] : null;
 
-interface TrackedFace {
-	x: number;
-	y: number;
-	width: number;
-	height: number;
-	/** Detection passes this box may still be drawn for without being seen again. */
-	life: number;
+/** The faces of one clip, over the time range that was analysed. */
+export interface FacePlan {
+	tracks: FaceTrack[];
+	/** Frames the detector looked at. */
+	examinedFrames: number;
 }
 
-const overlap = (a: TrackedFace, b: TrackedFace): number => {
-	const x = Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x));
-	const y = Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
-	const intersection = x * y;
-	if (intersection <= 0) return 0;
-	return intersection / (a.width * a.height + b.width * b.height - intersection);
-};
+interface SmallFrame {
+	time: number;
+	canvas: OffscreenCanvas;
+}
 
-let classifierPromise: Promise<CascadeClassifier> | null = null;
+/** Decodes `from`..`to` (source seconds) at a small size and follows every face in it. */
+export async function analyzeClipFaces(
+	videoTrack: InputVideoTrack,
+	from: number,
+	to: number,
+	detector: FaceDetector,
+	isCanceled: () => boolean,
+): Promise<FacePlan | null> {
+	const displayWidth = await videoTrack.getDisplayWidth();
+	const displayHeight = await videoTrack.getDisplayHeight();
+	const scale = Math.min(1, detector.longEdge / Math.max(1, displayWidth, displayHeight));
+	// Only one side is fixed: the sink derives the other, so the picture is never distorted.
+	const sink = new CanvasSink(
+		videoTrack,
+		displayWidth >= displayHeight
+			? { width: Math.max(16, Math.round(displayWidth * scale)) }
+			: { height: Math.max(16, Math.round(displayHeight * scale)) },
+	);
 
-/**
- * Loads the cascade once per worker. The XML is written into the Emscripten filesystem because
- * `CascadeClassifier.load` only reads from there, and parsing it is slow enough to be worth
- * sharing between the render lanes that run side by side in one worker.
- */
-export const loadFaceClassifier = (cv: OpenCvRuntime): Promise<CascadeClassifier> => {
-	if (!classifierPromise) {
-		classifierPromise = (async () => {
-			const response = await fetch(cascadeUrl);
-			if (!response.ok) throw new Error(`the model could not be read (HTTP ${response.status})`);
-			const model = new Uint8Array(await response.arrayBuffer());
-			const path = 'haarcascade_frontalface_default.xml';
-			cv.FS_createDataFile('/', path, model, true, false, false);
-			const classifier = new cv.CascadeClassifier();
-			if (!classifier.load(path)) {
-				classifier.delete();
-				throw new Error('the model could not be parsed');
-			}
-			return classifier;
-		})().catch((error: unknown) => {
-			classifierPromise = null;
-			throw error;
-		});
+	const keyframes: FaceKeyframe[] = [];
+	const examine = async ({ time, canvas }: SmallFrame): Promise<FaceKeyframe> => {
+		const keyframe = { time, faces: await detector.detect(canvas) };
+		keyframes.push(keyframe);
+		return keyframe;
+	};
+
+	/** Examines frames between two samples for as long as the faces differ from one to the other. */
+	const refine = async (before: FaceKeyframe, frames: SmallFrame[], after: FaceKeyframe): Promise<void> => {
+		if (frames.length === 0 || isCanceled()) return;
+		if (after.time - before.time <= CLOSE_SAMPLE_SECONDS || !facesChanged(before.faces, after.faces)) return;
+		const middle = frames.length >> 1;
+		const found = await examine(frames[middle]);
+		await refine(before, frames.slice(0, middle), found);
+		await refine(found, frames.slice(middle + 1), after);
+	};
+
+	let previous: FaceKeyframe | null = null;
+	let waiting: SmallFrame[] = [];
+	let interval = SAMPLE_SECONDS;
+	const examineWaiting = async () => {
+		const newest = waiting.pop();
+		if (!newest) return;
+		const current = await examine(newest);
+		if (previous) await refine(previous, waiting, current);
+		const steady = current.faces.length > 0 && previous !== null && !facesChanged(previous.faces, current.faces);
+		interval = steady ? STEADY_SAMPLE_SECONDS : SAMPLE_SECONDS;
+		previous = current;
+		waiting = [];
+	};
+
+	for await (const { canvas, timestamp } of sink.canvases(from, to)) {
+		if (isCanceled()) return null;
+		if (!(canvas instanceof OffscreenCanvas)) throw new Error('frames cannot be read in this context');
+		waiting.push({ time: timestamp, canvas });
+		const last = previous as FaceKeyframe | null;
+		if (!last || timestamp - last.time >= interval - 1e-3) await examineWaiting();
 	}
-	return classifierPromise;
+	await examineWaiting();
+	if (isCanceled()) return null;
+
+	keyframes.sort((a, b) => a.time - b.time);
+	return { tracks: linkFaces(keyframes), examinedFrames: keyframes.length };
+}
+
+const createBuffer = (): OffscreenCanvasRenderingContext2D => {
+	const context = new OffscreenCanvas(REDUCED_EDGE, REDUCED_EDGE).getContext('2d', { alpha: false });
+	if (!context) throw new Error('Could not create the face blur context.');
+	context.imageSmoothingEnabled = true;
+	context.imageSmoothingQuality = 'high';
+	return context;
 };
 
-/** Detects and obscures faces on the frames of a single clip. Sized once, reused for every frame. */
+/** Hides the tracked faces of a single clip while its frames are drawn. */
 export class FaceBlurrer {
-	private readonly detection: OffscreenCanvas;
-	private readonly detectionCtx: OffscreenCanvasRenderingContext2D;
-	private readonly scratch: OffscreenCanvas;
-	private readonly scratchCtx: OffscreenCanvasRenderingContext2D;
-	private readonly rgba: Mat;
-	private readonly gray: Mat;
-	private readonly found: RectVector;
-	private readonly minSize: Size;
-	private readonly maxSize: Size;
-	private readonly scale: number;
-	private tracked: TrackedFace[] = [];
-	private frame = 0;
-	private disposed = false;
+	private readonly reduced = createBuffer();
+	private readonly cells = createBuffer();
 
 	constructor(
-		private readonly cv: OpenCvRuntime,
-		private readonly classifier: CascadeClassifier,
 		private readonly preset: FaceBlurPreset,
-		frameWidth: number,
-		frameHeight: number,
-	) {
-		// Scaling by the long edge keeps the cost - and the smallest detectable face - identical
-		// for landscape and portrait clips, instead of making portrait frames three times dearer.
-		const ratio = Math.min(1, DETECTION_LONG_EDGE / Math.max(1, frameWidth, frameHeight));
-		const width = Math.max(48, Math.round(frameWidth * ratio));
-		const height = Math.max(48, Math.round(frameHeight * ratio));
-		this.scale = frameWidth / width;
+		private readonly plan: FacePlan,
+	) {}
 
-		this.detection = new OffscreenCanvas(width, height);
-		const detectionCtx = this.detection.getContext('2d', { alpha: false, willReadFrequently: true });
-		if (!detectionCtx) throw new Error('Could not create the face detection context.');
-		this.detectionCtx = detectionCtx;
-
-		this.scratch = new OffscreenCanvas(SCRATCH_EDGE, SCRATCH_EDGE);
-		const scratchCtx = this.scratch.getContext('2d', { alpha: false });
-		if (!scratchCtx) throw new Error('Could not create the face blur context.');
-		this.scratchCtx = scratchCtx;
-
-		this.rgba = new cv.Mat(height, width, cv.CV_8UC4);
-		this.gray = new cv.Mat(height, width, cv.CV_8UC1);
-		this.found = new cv.RectVector();
-		const minimum = Math.max(16, Math.round(Math.max(width, height) * MIN_FACE_FRACTION));
-		this.minSize = new cv.Size(minimum, minimum);
-		this.maxSize = new cv.Size(0, 0);
-	}
-
-	/** Detects on the current frame and draws every tracked face back over it, obscured. */
-	apply(canvas: OffscreenCanvas, ctx: OffscreenCanvasRenderingContext2D): void {
-		if (this.disposed) return;
-		if (this.frame % DETECTION_INTERVAL === 0) this.detect(canvas);
-		this.frame++;
-		for (const face of this.tracked) this.obscure(canvas, ctx, face);
-	}
-
-	private detect(canvas: OffscreenCanvas): void {
-		const cv = this.cv;
-		const { width, height } = this.detection;
-		this.detectionCtx.drawImage(canvas, 0, 0, canvas.width, canvas.height, 0, 0, width, height);
-		this.rgba.data.set(this.detectionCtx.getImageData(0, 0, width, height).data);
-		cv.cvtColor(this.rgba, this.gray, cv.COLOR_RGBA2GRAY);
-		// Faces in video are routinely back-lit or in shadow; equalizing first is what makes the
-		// cascade find them in anything other than even lighting.
-		cv.equalizeHist(this.gray, this.gray);
-		this.classifier.detectMultiScale(
-			this.gray,
-			this.found,
-			SCALE_FACTOR,
-			MIN_NEIGHBORS,
-			0,
-			this.minSize,
-			this.maxSize,
-		);
-
-		for (const face of this.tracked) face.life--;
-
-		const count = this.found.size();
-		for (let index = 0; index < count; index++) {
-			const rect = this.found.get(index);
-			const fresh: TrackedFace = {
-				x: rect.x * this.scale,
-				y: rect.y * this.scale,
-				width: rect.width * this.scale,
-				height: rect.height * this.scale,
-				life: TRACK_LIFETIME,
-			};
-			const existing = this.tracked.find((candidate) => overlap(candidate, fresh) >= MATCH_OVERLAP);
-			if (existing) {
-				Object.assign(existing, fresh);
-			} else {
-				this.tracked.push(fresh);
-			}
-		}
-
-		this.tracked = this.tracked.filter((face) => face.life > 0);
-	}
-
-	private obscure(
-		canvas: OffscreenCanvas,
+	/**
+	 * Covers the faces of `sample`, which was just drawn into a `width`x`height` area of `ctx` with
+	 * `fit`. Must run under the same canvas transform as the sample itself, so that the covers
+	 * follow the stabilizer and every transition exactly.
+	 */
+	draw(
 		ctx: OffscreenCanvasRenderingContext2D,
-		face: TrackedFace,
+		sample: VideoSample,
+		width: number,
+		height: number,
+		fit: 'contain' | 'cover' | 'fill',
 	): void {
-		const { padding, coarseness, pixelate } = this.preset;
-		const padX = face.width * padding;
-		const padY = face.height * padding;
-		const x = Math.max(0, Math.floor(face.x - padX));
-		const y = Math.max(0, Math.floor(face.y - padY));
-		const width = Math.min(canvas.width - x, Math.ceil(face.width + padX * 2));
-		const height = Math.min(canvas.height - y, Math.ceil(face.height + padY * 2));
+		const faces = facesAt(this.plan.tracks, sample.timestamp);
+		if (faces.length === 0) return;
+		const sourceWidth = sample.displayWidth;
+		const sourceHeight = sample.displayHeight;
+		const scales = [width / sourceWidth, height / sourceHeight];
+		const uniform = fit === 'contain' ? Math.min(...scales) : Math.max(...scales);
+		const [scaleX, scaleY] = fit === 'fill' ? scales : [uniform, uniform];
+		const left = (width - sourceWidth * scaleX) / 2;
+		const top = (height - sourceHeight * scaleY) / 2;
+		for (const face of faces) {
+			this.cover(ctx, sample, face, (x, y, w, h) => [left + x * scaleX, top + y * scaleY, w * scaleX, h * scaleY]);
+		}
+	}
+
+	private cover(
+		ctx: OffscreenCanvasRenderingContext2D,
+		sample: VideoSample,
+		face: FaceBox,
+		place: (x: number, y: number, width: number, height: number) => [number, number, number, number],
+	): void {
+		const { padding, cells, pixelate } = this.preset;
+		const sourceWidth = sample.displayWidth;
+		const sourceHeight = sample.displayHeight;
+		const fullLeft = (face.x - face.width * padding) * sourceWidth;
+		const fullTop = (face.y - face.height * padding) * sourceHeight;
+		const fullWidth = face.width * (1 + padding * 2) * sourceWidth;
+		const fullHeight = face.height * (1 + padding * 2) * sourceHeight;
+		const x = Math.max(0, Math.floor(fullLeft));
+		const y = Math.max(0, Math.floor(fullTop));
+		const width = Math.min(sourceWidth, Math.ceil(fullLeft + fullWidth)) - x;
+		const height = Math.min(sourceHeight, Math.ceil(fullTop + fullHeight)) - y;
 		if (width < 2 || height < 2) return;
 
-		const sampleWidth = Math.max(1, Math.min(SCRATCH_EDGE, Math.round(width / coarseness)));
-		const sampleHeight = Math.max(1, Math.min(SCRATCH_EDGE, Math.round(height / coarseness)));
-		this.scratchCtx.imageSmoothingEnabled = true;
-		this.scratchCtx.drawImage(canvas, x, y, width, height, 0, 0, sampleWidth, sampleHeight);
+		const across = Math.max(1, Math.round((cells * width) / fullWidth));
+		const down = Math.max(1, Math.min(REDUCED_EDGE, Math.round((cells * height) / fullWidth)));
+		sample.draw(this.reduced, x, y, width, height, 0, 0, REDUCED_EDGE, REDUCED_EDGE);
+		this.cells.drawImage(this.reduced.canvas, 0, 0, REDUCED_EDGE, REDUCED_EDGE, 0, 0, across, down);
 
 		ctx.save();
 		if (!pixelate) {
 			// An ellipse follows a head far better than a rectangle, so the covered area does not
-			// announce itself as a pasted-on box.
+			// announce itself as a pasted-on box. It is that of the whole head even at a frame edge.
+			const [ellipseX, ellipseY, ellipseWidth, ellipseHeight] = place(fullLeft, fullTop, fullWidth, fullHeight);
 			ctx.beginPath();
-			ctx.ellipse(x + width / 2, y + height / 2, width / 2, height / 2, 0, 0, Math.PI * 2);
+			ctx.ellipse(
+				ellipseX + ellipseWidth / 2,
+				ellipseY + ellipseHeight / 2,
+				ellipseWidth / 2,
+				ellipseHeight / 2,
+				0,
+				0,
+				Math.PI * 2,
+			);
 			ctx.clip();
 		}
 		ctx.imageSmoothingEnabled = !pixelate;
-		ctx.drawImage(this.scratch, 0, 0, sampleWidth, sampleHeight, x, y, width, height);
+		ctx.imageSmoothingQuality = 'high';
+		ctx.drawImage(this.cells.canvas, 0, 0, across, down, ...place(x, y, width, height));
 		ctx.restore();
-	}
-
-	dispose(): void {
-		if (this.disposed) return;
-		this.disposed = true;
-		this.rgba.delete();
-		this.gray.delete();
-		this.found.delete();
 	}
 }

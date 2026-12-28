@@ -18,7 +18,8 @@ import {
 	effectAt,
 	type SegmentTransitions,
 } from '../lib/effects';
-import { FaceBlurrer, faceBlurPreset, loadFaceClassifier } from '../lib/face-blur';
+import { FaceBlurrer, analyzeClipFaces, faceBlurPreset } from '../lib/face-blur';
+import { loadFaceDetector } from '../lib/face-detector';
 import { GpsMiniMap, type GpsOverlayInput } from '../lib/gps-map';
 import { InfoStamp, type InfoStampInput } from '../lib/info-stamp';
 import {
@@ -70,6 +71,10 @@ export interface ClipRenderJob {
 	effectSeed: number;
 	/** Pops the title in at the start of this clip (the first clip of a highlight). */
 	titleIntro: boolean;
+	/** Takes the title off again at the end of this clip (the last clip of an intro teaser). */
+	titleOutro: boolean;
+	/** Draws the title over the stamp and the mini map, as the big teaser title needs. */
+	titleOnTop: boolean;
 	/** Audio fade at both ends of the clip in seconds, which keeps fast cuts free of clicks. */
 	audioFadeSeconds: number;
 	/**
@@ -283,14 +288,18 @@ export async function renderClip(
 		const blurPreset = faceBlurPreset(job.faceBlur);
 		if (blurPreset && !isCanceled()) {
 			try {
-				const cv = await loadOpenCv();
-				faceBlurrer = new FaceBlurrer(
-					cv,
-					await loadFaceClassifier(cv),
-					blurPreset,
-					job.width,
-					job.height,
-				);
+				const detector = await loadFaceDetector();
+				const startedAt = performance.now();
+				const plan = await analyzeClipFaces(videoTrack, readStart, readEnd, detector, isCanceled);
+				if (plan) {
+					faceBlurrer = new FaceBlurrer(blurPreset, plan);
+					sink.log(
+						`Face privacy: ${plan.tracks.length === 0 ? 'no faces found' : `hiding ${plan.tracks.length} tracked face${plan.tracks.length === 1 ? '' : 's'}`} ` +
+							`(examined ${plan.examinedFrames} frames at ${detector.longEdge}px in ${((performance.now() - startedAt) / 1000).toFixed(1)}s ` +
+							`on the ${detector.backend}).`,
+						'info',
+					);
+				}
 			} catch (error) {
 				// Never lose the clip over this, but say so loudly: the user asked for faces to be
 				// hidden, and silently merging them in the clear would be the worst outcome here.
@@ -389,6 +398,7 @@ export async function renderClip(
 				drawWithEffect(ctx, job.width, job.height, effect, () => {
 					backdrop?.draw(ctx, job.width, job.height, (backdropCtx) => {
 						sample.drawWithFit(backdropCtx, { fit: 'cover' });
+						faceBlurrer?.draw(backdropCtx, sample, backdropCtx.canvas.width, backdropCtx.canvas.height, 'cover');
 					});
 					if (stabilizer) {
 						// The correction is relative to the picture, not to the canvas, so a letterboxed
@@ -403,22 +413,30 @@ export async function renderClip(
 						ctx.save();
 						applyStabilizerTransform(ctx, stabilizer, sample.timestamp, content, job);
 						sample.drawWithFit(ctx, { fit: job.fit });
+						faceBlurrer?.draw(ctx, sample, job.width, job.height, job.fit);
 						ctx.restore();
 					} else {
 						sample.drawWithFit(ctx, { fit: job.fit });
+						faceBlurrer?.draw(ctx, sample, job.width, job.height, job.fit);
 					}
 				});
 				sample.close();
-				// Faces are hidden before anything is drawn on top, so the title and the mini map
-				// stay sharp and can never be smeared by a detection that overlaps them.
-				faceBlurrer?.apply(canvas, ctx);
 				applyEffectOverlay(ctx, canvas, job.width, job.height, effect);
-				if (job.overlay) {
-					drawTitle(ctx, job.overlay, job.overlayX, job.overlayY, job.titleIntro ? timestamp : null);
-				}
-
+				const drawOverlay = () => {
+					if (!job.overlay) return;
+					drawTitle(
+						ctx,
+						job.overlay,
+						job.overlayX,
+						job.overlayY,
+						job.titleIntro ? timestamp : null,
+						job.titleOutro ? clipDuration - timestamp - job.frameInterval : null,
+					);
+				};
+				if (!job.titleOnTop) drawOverlay();
 				gpsMap?.draw(ctx, timestamp);
 				stamp?.draw(ctx, timestamp);
+				if (job.titleOnTop) drawOverlay();
 				// Snapshotting the canvas is what hands the pixels over to the encoder thread; from
 				// here on the frame is just a handle, so it can safely cross a worker boundary.
 				const frame = new VideoFrame(canvas, {
@@ -526,7 +544,6 @@ export async function renderClip(
 
 		return { videoEnd: videoResult.value, audioEnd, framesEmitted, voice };
 	} finally {
-		faceBlurrer?.dispose();
 		input.dispose();
 	}
 }

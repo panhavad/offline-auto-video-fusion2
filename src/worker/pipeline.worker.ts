@@ -49,7 +49,7 @@ import type {
 import { AUDIO_CHANNELS, AUDIO_SAMPLE_RATE, AudioNormalizer } from '../lib/audio';
 import { formatFrameRate, resolveFrameRate } from '../lib/framerate';
 import { describeHardware, describePlan, detectHardware, planPipeline, type PipelinePlan } from '../lib/hardware';
-import { renderTitleOverlay } from '../lib/title-overlay';
+import { renderIntroTitle, renderTitleOverlay } from '../lib/title-overlay';
 import { stampEnabled } from '../lib/info-stamp';
 import { VOICE_REMOVAL_LABELS } from '../lib/voice-removal';
 import { overlayRect, safeAreaFor } from '../lib/safe-area';
@@ -533,6 +533,9 @@ async function runMerge(request: MergeRequest): Promise<void> {
 		const introCount = highlight ? 0 : items.filter((item) => item.intro).length;
 		const safeArea = safeAreaFor(settings);
 		const overlay = renderTitleOverlay(settings, width, height, safeArea);
+		// The teaser opens the video with the title big and centred; the full video then uses the
+		// size and position from the settings.
+		const introOverlay = introCount > 0 ? renderIntroTitle(settings, width, height) : null;
 		// In a highlight the mini map steps aside for the title instead of covering it.
 		const titleArea = highlight ? overlayRect(overlay, width, height) : null;
 		// A highlight always has a forced frame; "blur" framing letterboxes each clip over a blurred
@@ -800,6 +803,7 @@ async function runMerge(request: MergeRequest): Promise<void> {
 			const offsetMs = (item.segment?.start ?? 0) * 1000;
 			const shift = (time: number | null | undefined) => (typeof time === 'number' ? time + offsetMs : null);
 			const match = gpsPlan?.matches.get(item.id);
+			const title = item.intro ? introOverlay : overlay;
 			return {
 				file: item.file,
 				width,
@@ -824,6 +828,8 @@ async function runMerge(request: MergeRequest): Promise<void> {
 						: null,
 				effectSeed: index * 7919 + 17,
 				titleIntro: (highlight || introCount > 0) && index === 0,
+				titleOutro: item.intro && index === introCount - 1,
+				titleOnTop: item.intro,
 				audioFadeSeconds: highlight || item.intro ? HIGHLIGHT_AUDIO_FADE_SECONDS : 0,
 				exactLength: highlight || item.intro,
 				gps: gpsTrack
@@ -857,13 +863,13 @@ async function runMerge(request: MergeRequest): Promise<void> {
 							startTime: shift(item.recordedAt),
 							info: item.stamp,
 							safeArea,
-							avoid: [overlayRect(overlay, width, height)],
+							avoid: item.intro ? [] : [overlayRect(overlay, width, height)],
 						}
 					: null,
 				// Every lane composites on its own canvas, so each needs its own copy of the overlay.
-				overlay: overlay ? await createImageBitmap(overlay.canvas) : null,
-				overlayX: overlay?.x ?? 0,
-				overlayY: overlay?.y ?? 0,
+				overlay: title ? await createImageBitmap(title.canvas) : null,
+				overlayX: title?.x ?? 0,
+				overlayY: title?.y ?? 0,
 			};
 		};
 

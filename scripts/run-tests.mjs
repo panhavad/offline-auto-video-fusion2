@@ -37,6 +37,7 @@ const CATEGORY = {
 	'server-api.test.mjs': 'API and features',
 	'static.test.mjs': 'Static serving and caching',
 	'requirements.test.mjs': 'Project requirements',
+	'face-track.test.mjs': 'Face privacy',
 };
 
 const unitTests = async () => {

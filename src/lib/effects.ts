@@ -288,6 +288,9 @@ export class BlurredBackdrop {
 
 export const TITLE_INTRO_SECONDS = 0.6;
 
+/** Length of the fade that takes the big teaser title off the screen before the full video. */
+export const TITLE_OUTRO_SECONDS = 0.3;
+
 /** Overshoots past 1 and settles back, which reads as a "pop". */
 const easeOutBack = (p: number) => {
 	const c1 = 1.70158;
@@ -295,9 +298,27 @@ const easeOutBack = (p: number) => {
 	return 1 + c3 * Math.pow(p - 1, 3) + c1 * Math.pow(p - 1, 2);
 };
 
+const drawTitleScaled = (
+	ctx: Ctx2D,
+	overlay: CanvasImageSource & { width: number; height: number },
+	x: number,
+	y: number,
+	scale: number,
+	opacity: number,
+) => {
+	if (opacity <= 0) return;
+	ctx.save();
+	ctx.globalAlpha = opacity;
+	ctx.translate(x + overlay.width / 2, y + overlay.height / 2);
+	ctx.scale(scale, scale);
+	ctx.drawImage(overlay, -overlay.width / 2, -overlay.height / 2);
+	ctx.restore();
+};
+
 /**
  * Draws the title bitmap; with `introTime` set (seconds since the reel started) it pops in over
- * the first {@link TITLE_INTRO_SECONDS}.
+ * the first {@link TITLE_INTRO_SECONDS}, and with `remaining` set (seconds until it has to be gone)
+ * it grows and fades away over the last {@link TITLE_OUTRO_SECONDS}.
  */
 export function drawTitle(
 	ctx: Ctx2D,
@@ -305,17 +326,17 @@ export function drawTitle(
 	x: number,
 	y: number,
 	introTime: number | null,
+	remaining: number | null = null,
 ): void {
+	if (remaining !== null && remaining < TITLE_OUTRO_SECONDS) {
+		const p = 1 - Math.max(0, remaining) / TITLE_OUTRO_SECONDS;
+		drawTitleScaled(ctx, overlay, x, y, 1 + 0.1 * p * p, 1 - p);
+		return;
+	}
 	if (introTime === null || introTime >= TITLE_INTRO_SECONDS) {
 		ctx.drawImage(overlay, x, y);
 		return;
 	}
 	const p = Math.max(0, introTime) / TITLE_INTRO_SECONDS;
-	const scale = 0.35 + 0.65 * easeOutBack(p);
-	ctx.save();
-	ctx.globalAlpha = Math.min(1, p * 3);
-	ctx.translate(x + overlay.width / 2, y + overlay.height / 2);
-	ctx.scale(scale, scale);
-	ctx.drawImage(overlay, -overlay.width / 2, -overlay.height / 2);
-	ctx.restore();
+	drawTitleScaled(ctx, overlay, x, y, 0.35 + 0.65 * easeOutBack(p), Math.min(1, p * 3));
 }

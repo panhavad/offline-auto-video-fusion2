@@ -613,11 +613,14 @@ video starts. Tick **Intro teaser** in **Output & preview**:
 
 The teaser is planned exactly like a highlight reel — every clip gets a moment, and the moments are
 shortened evenly when they would exceed *Max intro* — then the clips follow in full, in list order.
-The title pops in with the first teaser shot, the teaser's last transition carries into the start
-of the full video, and every teaser cut gets the same click-free audio fade. Stabilization, face and
-voice privacy, the stamp and the GPS mini map apply to the teaser as well. It needs at least two
-clips, and the summary shows the plan (e.g. *4 moments × 1.5s = 6.0s teaser, then the full 0:44
-video*). The live preview plays the teaser too.
+The title is shown **big and centred** over the whole teaser, like the opening of a film: it is wrapped
+and sized automatically to fill the frame, in the text style and colour you chose. It pops in with
+the first shot and fades out at the end; the full video then uses the *Position* and *Size* from the
+text settings. The teaser's last transition carries into the start of the full video, and every
+teaser cut gets the same click-free audio fade. Stabilization, face and voice privacy, the stamp and
+the GPS mini map apply to the teaser as well. It needs at least two clips, and the summary shows the
+plan (e.g. *4 moments × 1.5s = 6.0s teaser, then the full 0:44 video*). The live preview plays the
+teaser too.
 
 ## Deployment
 
@@ -801,43 +804,66 @@ the merge log lists how each clip was placed.
 ## Face privacy
 
 *Face privacy* finds human faces in every clip and hides them in the merged video, so footage can
-be shared without exposing bystanders. It is **off by default** and costs a detection pass per
-frame when enabled.
+be shared without exposing bystanders. It is **off by default** and costs an analysis pass per clip
+when enabled.
 
-Detection uses the Haar cascade classifier from OpenCV's `objdetect` module. The model is bundled
-with the app and precached by the service worker, so — like everything else here — enabling this
-sends nothing anywhere and works with the network off. Frames are never uploaded.
+Detection uses **RetinaFace with a ResNet-50 backbone**, a neural face detector that also recognises
+faces that are turned, tilted, partly hidden, blurred by motion, badly lit or far away. It runs on
+this device through [ONNX Runtime Web](https://onnxruntime.ai) — on the GPU via WebGPU, or on the
+CPU where that is missing. Frames are never uploaded.
 
-**How a frame is processed** ([`src/lib/face-blur.ts`](src/lib/face-blur.ts)):
+**How a clip is processed** ([`src/lib/face-blur.ts`](src/lib/face-blur.ts)):
 
-1. **Detect** on a copy of the frame scaled to a 360 px long edge. Faces are coarse features, so
-   the small copy finds them as reliably as the full frame at a fraction of the cost. Scaling by the
-   long edge keeps landscape and portrait clips equally expensive. The copy is contrast-equalized
-   first, which is what finds faces that are back-lit or in shadow.
-2. **Track** the boxes across frames. Haar detection flickers — a face that turns slightly drops out
-   for a few frames — so a box keeps being covered for about a third of a second after the detector
-   last saw it, and is then dropped. This stops a face from flashing into view mid-clip.
-3. **Obscure** each box on the full-resolution frame by resampling it through a tiny buffer, which
-   destroys the detail irreversibly. Smooth upscaling reads as a blur; unsmoothed upscaling reads as
-   pixelation. Blurred regions are clipped to an ellipse so they follow a head instead of looking
-   like a pasted-on rectangle.
+1. **Find.** Before a clip is encoded it is decoded once at a small size, and the detector
+   ([`src/lib/face-detector.ts`](src/lib/face-detector.ts)) examines two to four frames per second.
+   Wherever a face moves, appears or disappears, the frames in between are examined too, down to
+   0.1 s apart.
+2. **Track.** Detections are linked into one track per face
+   ([`src/lib/face-track.ts`](src/lib/face-track.ts)). Positions between examined frames are
+   interpolated, dropouts of up to a second are bridged, and a face stays covered for 0.3 s before
+   its first and after its last detection. An uncertain detection may continue a face but never
+   starts one, which keeps the background sharp.
+3. **Obscure.** While the clip is encoded, each face is reduced to a handful of cells — the same
+   number however large the face is — which destroys the detail irreversibly. Smooth upscaling reads
+   as a blur, unsmoothed upscaling as pixelation. The cover is drawn together with the frame, so it
+   follows the stabilizer and every transition exactly.
 
-Detection runs every other frame and the tracked boxes cover the frames in between, which keeps the
-added cost near 10 ms per frame rather than 30.
+**Accuracy.** Share of faces found in 300 random images of the
+[WIDER FACE](http://shuoyang1213.me/WIDERFACE/) validation set, which is far harder than ordinary
+footage, compared with the Haar cascade used by earlier versions:
+
+| Face height | Haar cascade (before) | RetinaFace, CPU (640 px) | RetinaFace, GPU (960 px) | RetinaFace, fast GPU (1280 px) |
+| --- | --- | --- | --- | --- |
+| 15 % of the picture or more | 48.0 % | 96.9 % | 98.5 % | 99.0 % |
+| 5–15 % | 6.4 % | 90.5 % | 93.8 % | 94.5 % |
+| 2.5–5 % | 0.0 % | 60.5 % | 82.1 % | 87.3 % |
+
+The size of the examined picture is chosen by measuring the GPU once. MogFace (ResNet-101), which
+scores higher on the full benchmark, was tried on 60 of the images as well: it needed over 20 times
+the computing time at the same picture size, and RetinaFace on a larger picture found more of the
+small faces for a sixth of the cost.
+
+**What it costs.** One examined frame takes about 1 s on an integrated Intel UHD GPU from 2019, so
+expect several seconds of analysis per second of footage on such a machine. A dedicated GPU is many
+times faster. The log reports the number of faces, the examined frames and the time for every clip.
+
+**Offline use.** The model (55 MB) and its runtime (29 MB) are not downloaded by every visitor. They
+are cached the first time *Face privacy* is switched on; from then on it works with the network off,
+and new versions of the app keep the cached copy.
 
 Faces are hidden **before** the title and the GPS mini map are drawn, so overlays always stay sharp.
 
-**Limits worth knowing.** The cascade detects *front-facing* faces; a full profile, a face turned
-far from the camera, or one that is heavily occluded may be missed, and the occasional false
-positive may blur a face-like patch of background. It is a strong privacy aid, not a guarantee —
-**check the output before publishing**. If the model or OpenCV fails to load, the clip is still
-merged, but an **error** is logged saying faces are not obscured, because silently publishing
+**Limits worth knowing.** No detector is perfect: a face that is tiny, almost completely hidden or
+visible for only a fraction of a second can still be missed. It is a strong privacy aid, not a
+guarantee — **check the output before publishing**. If the detector fails to load, the clip is
+still merged, but an **error** is logged saying faces are not obscured, because silently publishing
 unblurred faces would be far worse than a noisy failure.
 
-The bundled model is
-[`haarcascade_frontalface_default.xml`](src/assets/haarcascade_frontalface_default.xml) from the
-[OpenCV](https://github.com/opencv/opencv) project, redistributed under the BSD-style license
-reproduced in the file's own header.
+The bundled weights are those of
+[biubug6/Pytorch_Retinaface](https://github.com/biubug6/Pytorch_Retinaface)
+([MIT license](src/assets/retinaface-LICENSE.txt)), exported to ONNX without the landmark output and
+stored in half precision. The two small `.onnx` graphs share the one weight file: `half` also
+computes in half precision, `full` is for GPUs without `shader-f16` and for the CPU.
 
 ## Voice privacy
 
@@ -923,7 +949,8 @@ continues — a bad audio track never costs you the video.
 ## Offline
 
 `npm run build` runs `scripts/build-sw.mjs`, which hashes every file in `dist/` and writes a
-service worker that precaches all of them (the landing page, sign-in and the app). Load the app once
+service worker that precaches all of them (the landing page, sign-in and the app), except the large
+face detector, which is cached when [face privacy](#face-privacy) is first used. Load the app once
 over HTTP(S); afterwards the pages, the worker bundle and the codec logic are served from the cache,
 and the account that last signed in on that browser keeps working without the server.
 
@@ -980,12 +1007,14 @@ src/lib/safe-area.ts           social-app safe zones that highlight overlays sta
 src/lib/title-overlay.ts       title rasterisation in every text style
 src/lib/hardware.ts            GPU/CPU detection and the lane + look-ahead budget it derives
 src/lib/stabilizer.ts          optical-flow motion analysis, trajectory smoothing, frame correction
-src/lib/face-blur.ts           Haar face detection, box tracking, and the blur/pixelate pass
+src/lib/face-blur.ts           per-clip face analysis and the blur/pixelate pass
+src/lib/face-detector.ts       RetinaFace on ONNX Runtime Web (WebGPU, or WebAssembly on the CPU)
+src/lib/face-track.ts          links detections into tracks and interpolates between them
 src/lib/voice-removal.ts       speech detection (band level + cepstral pitch) and STFT voice replacement
 src/lib/info-stamp.ts          time / location / weather stamp drawing
 src/lib/canvas-icons.ts        draws the shared vector icons onto a canvas (used by the stamp)
 src/lib/place-weather.ts       place-name (Nominatim) and weather (Open-Meteo) lookups with a local cache
-src/assets/                    the bundled face detection model (OpenCV Haar cascade)
+src/assets/                    the bundled face detection model (RetinaFace ResNet-50) and its license
 src/lib/opencv.ts              lazy OpenCV.js loader (isolates its thenable module object)
 src/lib/audio.ts               normalizes any channel layout / sample rate to 48 kHz stereo
 src/lib/video-date.ts          recording time (CreateDate / Media created) and embedded location

@@ -29,9 +29,18 @@ export interface PreviewSegment {
 	seconds: number;
 	transitions: SegmentTransitions | null;
 	titleIntro: boolean;
+	titleOutro: boolean;
+	/** Part of the intro teaser, which shows the composition's big centred title. */
+	intro: boolean;
 	gps: GpsOverlayInput | null;
 	stamp: InfoStampInput | null;
 	seed: number;
+}
+
+interface PreviewTitle {
+	canvas: OffscreenCanvas;
+	x: number;
+	y: number;
 }
 
 export interface PreviewComposition {
@@ -39,7 +48,8 @@ export interface PreviewComposition {
 	height: number;
 	fit: FitMode;
 	blurredBackdrop: boolean;
-	title: { canvas: OffscreenCanvas; x: number; y: number } | null;
+	title: PreviewTitle | null;
+	introTitle: PreviewTitle | null;
 	/** Frame edges a social app covers; drawn as a guide when enabled, never encoded. */
 	safeArea: SafeArea | null;
 	segments: PreviewSegment[];
@@ -536,13 +546,18 @@ export class PreviewPlayer {
 			this.drawMessage([`Loading ${segment.name}…`]);
 		}
 
-		if (composition.title) {
+		const title = segment.intro ? composition.introTitle : composition.title;
+		const drawOverlay = () => {
+			if (!title) return;
 			// Paused (e.g. the poster frame at 0 s) the title is shown fully rather than mid pop-in.
-			const intro = segment.titleIntro && this.playing ? local : null;
-			drawTitle(ctx, composition.title.canvas, composition.title.x, composition.title.y, intro);
-		}
+			const introTime = segment.titleIntro && this.playing ? local : null;
+			const remaining = segment.titleOutro && this.playing ? segment.seconds - local - PREVIEW_FRAME_SECONDS : null;
+			drawTitle(ctx, title.canvas, title.x, title.y, introTime, remaining);
+		};
+		if (!segment.intro) drawOverlay();
 		this.gpsMapFor(segment)?.draw(ctx, local);
 		this.stampFor(segment)?.draw(ctx, local);
+		if (segment.intro) drawOverlay();
 		if (this.showSafeArea && composition.safeArea) this.drawSafeArea(composition.safeArea);
 	}
 

@@ -24,7 +24,7 @@ describe('no emoji anywhere', () => {
 	const files = [
 		...PAGES,
 		'README.md',
-		...walk('src').filter((file) => !file.endsWith('.xml')),
+		...walk('src').filter((file) => !/\.(onnx|bin)$/.test(file)),
 		...walk('server'),
 		...walk('scripts'),
 		...walk('public').filter((file) => ['.svg', '.webmanifest'].includes(extname(file))),

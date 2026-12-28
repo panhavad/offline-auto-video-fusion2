@@ -3,6 +3,7 @@ import { APP_VERSION } from 'virtual:app-version';
 import { formatFrameRate, resolveFrameRate } from './lib/framerate';
 import { parseGpsFile } from './lib/gps';
 import { FACE_BLUR_LABELS } from './lib/face-blur';
+import { FACE_DETECTOR_FILES } from './lib/face-detector';
 import { GpsMiniMap, type GpsOverlayInput } from './lib/gps-map';
 import { formatOffset, isTimedTrack, planGpsMatches, sampleTrackAt } from './lib/gps-match';
 import { InfoStamp, formatCoordinates, formatWeather, describeWeather, stampEnabled, type InfoStampInput } from './lib/info-stamp';
@@ -25,7 +26,7 @@ import {
 	type AppSettings,
 } from './lib/settings';
 import { STABILIZER_LABELS } from './lib/stabilizer';
-import { TEXT_STYLE_LABELS, renderTitleOverlay } from './lib/title-overlay';
+import { TEXT_STYLE_LABELS, renderIntroTitle, renderTitleOverlay } from './lib/title-overlay';
 import { CREATION_DATE_SOURCE_LABELS, type CreationDateSource } from './lib/video-date';
 import { PreviewPlayer, formatPreviewTime, type PreviewSegment, type PreviewState } from './preview-player';
 import { initShell } from './app/shell';
@@ -1160,8 +1161,10 @@ const updatePlayer = () => {
 		seconds: clip.seconds,
 		transitions: transitionsFor(clip, index),
 		titleIntro: (highlight || introCount > 0) && index === 0,
+		titleOutro: clip.intro && index === introCount - 1,
+		intro: clip.intro,
 		gps: gps.get(clip.key) ?? null,
-		stamp: stampInputFor(clip, titleRect),
+		stamp: stampInputFor(clip, clip.intro ? null : titleRect),
 		seed: index * 7919 + 17,
 	}));
 
@@ -1171,6 +1174,7 @@ const updatePlayer = () => {
 		fit,
 		blurredBackdrop: highlight && fit === 'contain',
 		title,
+		introTitle: introCount > 0 ? renderIntroTitle(merge, width, height) : null,
 		safeArea,
 		segments,
 	});
@@ -2490,6 +2494,7 @@ ui.selectNone.addEventListener('click', () => {
 });
 
 ui.start.addEventListener('click', () => void startMerge());
+ui.faceBlur.addEventListener('change', () => void keepFaceDetectorOffline());
 
 ui.cancel.addEventListener('click', () => {
 	ui.cancel.disabled = true;
@@ -2534,6 +2539,22 @@ const reportCapabilities = () => {
 			addLog('A dedicated GPU was found; decoding, compositing and encoding will run in parallel on it.', 'ok');
 		}
 	});
+};
+
+/**
+ * The face detector is too large to be cached for every visitor. Once face privacy is switched on
+ * it is fetched through the service worker, which keeps it, so the merge also works offline.
+ */
+const keepFaceDetectorOffline = async () => {
+	if (settings.faceBlur === 'off' || !navigator.serviceWorker?.controller) return;
+	try {
+		for (const url of FACE_DETECTOR_FILES) {
+			if (await caches.match(url, { ignoreVary: true })) continue;
+			await (await fetch(url)).arrayBuffer();
+		}
+	} catch {
+		/* Offline or interrupted: the merge fetches whatever is missing, or reports that it cannot. */
+	}
 };
 
 type PrecacheProgress = {
@@ -2658,6 +2679,7 @@ const registerServiceWorker = async () => {
 			addLog('The offline service worker failed to install, so the app will need the server on every load.', 'warn');
 			return;
 		}
+		void keepFaceDetectorOffline();
 		if (settled) return;
 
 		// No progress broadcast arrived: the worker was already installed on an earlier visit and

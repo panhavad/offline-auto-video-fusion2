@@ -4,3 +4,7 @@
 Dockerfile text eol=lf
 *.yml text eol=lf
 *.conf text eol=lf
+
+# Model files must never have their line endings converted, even where git takes them for text.
+*.onnx binary
+*.bin binary

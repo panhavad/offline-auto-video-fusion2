@@ -109,30 +109,35 @@ const roundedRect = (
 	context.closePath();
 };
 
-/**
- * Rasterises the title once; the result is blitted onto every frame. Each {@link TextStyle} uses
- * only fonts that ship with the operating system, so the styles keep working offline. With a
- * `safeArea` the title keeps clear of the interface a social app draws over the video.
- */
-export function renderTitleOverlay(
-	settings: TitleSettings,
-	width: number,
-	height: number,
-	safeArea: SafeArea | null = null,
-): TitleOverlay | null {
-	const text = settings.title.trim();
-	if (!text) return null;
+const styleOf = (settings: TitleSettings): StyleSpec => STYLES[settings.textStyle ?? 'classic'] ?? STYLES.classic;
 
-	const style = STYLES[settings.textStyle ?? 'classic'] ?? STYLES.classic;
-	const lines = text
+const fontOf = (style: StyleSpec, fontSize: number): string => `${style.weight} ${fontSize}px ${style.family}`;
+
+/** The lines the user typed, trimmed and in the case the style asks for. */
+const titleLines = (settings: TitleSettings, style: StyleSpec): string[] =>
+	settings.title
 		.split('\n')
 		.map((line) => line.trim())
 		.filter(Boolean)
 		.map((line) => (style.uppercase ? line.toUpperCase() : line));
-	if (lines.length === 0) return null;
 
-	const fontSize = Math.max(10, Math.round((height * settings.titleScale) / 100));
-	const font = `${style.weight} ${fontSize}px ${style.family}`;
+interface RasterizedTitle {
+	canvas: OffscreenCanvas;
+	/** Transparent border around the text that leaves room for shadow, glow and outline. */
+	pad: number;
+	/** Middle of the visible glyphs (or of the caption box), measured from the canvas' top edge. */
+	centerY: number;
+}
+
+/** Draws the title's lines in its style onto a canvas of their own. */
+const rasterizeTitle = (
+	settings: TitleSettings,
+	style: StyleSpec,
+	lines: string[],
+	fontSize: number,
+	align: string,
+): RasterizedTitle | null => {
+	const font = fontOf(style, fontSize);
 	const lineHeight = Math.round(fontSize * style.lineHeight);
 	const blur = settings.titleShadow ? Math.round(fontSize * 0.3) : 0;
 	const strokeWidth = style.stroke > 0 ? Math.max(1, Math.round(fontSize * style.stroke)) : 0;
@@ -154,8 +159,6 @@ export function renderTitleOverlay(
 	const context = canvas.getContext('2d');
 	if (!context) return null;
 
-	const [vertical, horizontal] = settings.titlePosition.split('-');
-	const align = style.alignToPosition ? horizontal : 'left';
 	const lineX = (index: number) => {
 		if (align === 'center') return pad + Math.round((textWidth - lineWidths[index]) / 2);
 		if (align === 'right') return pad + textWidth - lineWidths[index];
@@ -230,6 +233,35 @@ export function renderTitleOverlay(
 		context.restore();
 	});
 
+	const lastLineTop = pad + (lines.length - 1) * lineHeight;
+	const first = context.measureText(lines[0]);
+	const last = context.measureText(lines[lines.length - 1]);
+	const inkTop = style.box ? pad : pad - first.actualBoundingBoxAscent;
+	const inkBottom = style.box ? lastLineTop + lineHeight : lastLineTop + last.actualBoundingBoxDescent;
+	return { canvas, pad, centerY: (inkTop + inkBottom) / 2 };
+};
+
+/**
+ * Rasterises the title once; the result is blitted onto every frame. Each {@link TextStyle} uses
+ * only fonts that ship with the operating system, so the styles keep working offline. With a
+ * `safeArea` the title keeps clear of the interface a social app draws over the video.
+ */
+export function renderTitleOverlay(
+	settings: TitleSettings,
+	width: number,
+	height: number,
+	safeArea: SafeArea | null = null,
+): TitleOverlay | null {
+	const style = styleOf(settings);
+	const lines = titleLines(settings, style);
+	if (lines.length === 0) return null;
+
+	const [vertical, horizontal] = settings.titlePosition.split('-');
+	const fontSize = Math.max(10, Math.round((height * settings.titleScale) / 100));
+	const title = rasterizeTitle(settings, style, lines, fontSize, style.alignToPosition ? horizontal : 'left');
+	if (!title) return null;
+	const { canvas, pad } = title;
+
 	const margin = Math.round(Math.min(width, height) * 0.04);
 	const inset = (fraction: number | undefined, edge: number) =>
 		safeArea && fraction !== undefined ? Math.max(margin, Math.round(edge * fraction)) : margin;
@@ -245,4 +277,138 @@ export function renderTitleOverlay(
 	else if (vertical === 'bottom') y = height - canvas.height - bottom + pad;
 
 	return { canvas, x, y };
+}
+
+/** Part of the frame the teaser title may fill. The bands it leaves free hold the stamp and map. */
+const INTRO_MAX_WIDTH = 0.88;
+const INTRO_MAX_HEIGHT = 0.56;
+
+/** Largest teaser font, relative to the frame's short edge, so a one-word title is not absurd. */
+const INTRO_MAX_FONT = 0.26;
+const INTRO_MIN_FONT_PX = 10;
+
+/** Fewer, wider lines read better, so one is saved while the text keeps this share of its size. */
+const INTRO_FEWER_LINES_SIZE = 0.8;
+
+/** Scripts written without spaces, where a line may only be broken by looking the words up. */
+const UNSPACED_SCRIPT =
+	/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+
+interface Chunk {
+	text: string;
+	/** Whether a space separates this chunk from the one before it on the same line. */
+	spaced: boolean;
+}
+
+/** Splits a line into the pieces it may be wrapped between; words themselves are never broken. */
+const wrapChunks = (line: string): Chunk[] => {
+	const chunks: Chunk[] = [];
+	for (const word of line.split(/\s+/).filter(Boolean)) {
+		if (!UNSPACED_SCRIPT.test(word) || typeof Intl.Segmenter === 'undefined') {
+			chunks.push({ text: word, spaced: true });
+			continue;
+		}
+		let spaced = true;
+		for (const part of new Intl.Segmenter(undefined, { granularity: 'word' }).segment(word)) {
+			// Punctuation stays with the word before it instead of starting a line of its own.
+			if (!part.isWordLike && !spaced) chunks[chunks.length - 1].text += part.segment;
+			else chunks.push({ text: part.segment, spaced });
+			spaced = false;
+		}
+	}
+	return chunks;
+};
+
+/** Fills lines greedily up to `maxWidth`, or returns null when a single word is wider than that. */
+const wrapLines = (paragraphs: Chunk[][], maxWidth: number, measure: (text: string) => number): string[] | null => {
+	const lines: string[] = [];
+	for (const chunks of paragraphs) {
+		let line = '';
+		for (const chunk of chunks) {
+			if (measure(chunk.text) > maxWidth) return null;
+			const joined = line ? `${line}${chunk.spaced ? ' ' : ''}${chunk.text}` : chunk.text;
+			if (measure(joined) <= maxWidth) {
+				line = joined;
+			} else {
+				lines.push(line);
+				line = chunk.text;
+			}
+		}
+		if (line) lines.push(line);
+	}
+	return lines;
+};
+
+/**
+ * The title of the intro teaser: as large as the frame allows, wrapped into balanced lines and
+ * centred on the picture. Text, colour, shadow and style come from the settings; the size and
+ * position chosen for the rest of the video deliberately do not apply here.
+ */
+export function renderIntroTitle(settings: TitleSettings, width: number, height: number): TitleOverlay | null {
+	const style = styleOf(settings);
+	const paragraphs = titleLines(settings, style).map(wrapChunks);
+	const context = new OffscreenCanvas(8, 8).getContext('2d');
+	if (paragraphs.length === 0 || !context) return null;
+
+	/** Wraps at a font size, or returns null when the text does not fit the frame at that size. */
+	const layout = (fontSize: number, maxLines: number): string[] | null => {
+		context.font = fontOf(style, fontSize);
+		const measure = (text: string) => context.measureText(text).width;
+		// Outline, extrusion and caption box all make the text wider than its glyphs.
+		const extra = fontSize * (style.stroke * 2 + (style.depth ? 0.09 : 0) + (style.box ? 0.9 : 0));
+		const maxWidth = width * INTRO_MAX_WIDTH - extra;
+		const lines = wrapLines(paragraphs, maxWidth, measure);
+		if (!lines || lines.length > maxLines || lines.length * fontSize * style.lineHeight > height * INTRO_MAX_HEIGHT) return null;
+
+		// Narrow the lines as far as they go without needing another one, which evens them out.
+		let narrow = 0;
+		let wide = maxWidth;
+		let balanced = lines;
+		while (wide - narrow > 1) {
+			const middle = (narrow + wide) / 2;
+			const attempt = wrapLines(paragraphs, middle, measure);
+			if (attempt && attempt.length === lines.length) {
+				balanced = attempt;
+				wide = middle;
+			} else {
+				narrow = middle;
+			}
+		}
+		return balanced;
+	};
+
+	/** The largest text that fits in at most `maxLines` lines. */
+	const largest = (maxLines: number): { lines: string[]; fontSize: number } | null => {
+		let fontSize = INTRO_MIN_FONT_PX;
+		let lines = layout(fontSize, maxLines);
+		if (!lines) return null;
+		let tooLarge = Math.max(fontSize + 1, Math.round(Math.min(width, height) * INTRO_MAX_FONT) + 1);
+		while (tooLarge - fontSize > 1) {
+			const middle = Math.floor((fontSize + tooLarge) / 2);
+			const attempt = layout(middle, maxLines);
+			if (attempt) {
+				fontSize = middle;
+				lines = attempt;
+			} else {
+				tooLarge = middle;
+			}
+		}
+		return { lines, fontSize };
+	};
+
+	let best = largest(Infinity) ?? { lines: titleLines(settings, style), fontSize: INTRO_MIN_FONT_PX };
+	const smallest = best.fontSize * INTRO_FEWER_LINES_SIZE;
+	while (best.lines.length > 1) {
+		const fewer = largest(best.lines.length - 1);
+		if (!fewer || fewer.fontSize < smallest) break;
+		best = fewer;
+	}
+
+	const title = rasterizeTitle(settings, style, best.lines, best.fontSize, 'center');
+	if (!title) return null;
+	return {
+		canvas: title.canvas,
+		x: Math.round((width - title.canvas.width) / 2),
+		y: Math.round(height / 2 - title.centerY),
+	};
 }
