@@ -38,6 +38,7 @@ const CATEGORY = {
 	'static.test.mjs': 'Static serving and caching',
 	'requirements.test.mjs': 'Project requirements',
 	'face-track.test.mjs': 'Face privacy',
+	'service-worker.test.mjs': 'Offline use and updates',
 };
 
 const unitTests = async () => {

@@ -956,18 +956,29 @@ and the account that last signed in on that browser keeps working without the se
 
 Entries are stored one at a time instead of with `cache.addAll`, which is atomic: a single asset the
 server refuses to serve would otherwise abort the whole install and leave the page with no worker at
-all. Redirects are never stored. The worker reports its progress to the page, so the badge in the
+all. Redirects are never stored. A download that fails is tried again three times, since a server that is
+just restarting for an update answers again a moment later.
+
+**Updates need no help from the user.** A new version is cached in the background and then replaces
+the old one; build output that did not change is taken over from the previous version instead of
+being downloaded again. On every visit the page asks the worker what is cached. The worker compares
+its file list with the real cache, removes leftovers of older versions and downloads whatever is
+missing, and an incomplete copy is retried automatically while the page is open. The page never
+judges this by its own script tags, because a proxy such as Cloudflare adds scripts that are not
+part of the app.
+
+The worker reports its progress to the page, so the badge in the
 header shows what is going on:
 
 | Badge | Meaning |
 | --- | --- |
 | `Offline: caching 42%` | precache in progress — the tooltip gives the exact file count |
 | `Offline: ready` | every file is cached; the app runs with no network |
-| `Offline: incomplete (n)` | the worker is active but `n` files could not be fetched; the tooltip and the log name them |
+| `Offline: incomplete (n)` | `n` files could not be fetched yet; the tooltip and the log name them, and it is retried automatically |
 | `Offline: failed` | the worker could not be installed at all |
 | `Offline: dev mode` | caching is disabled under `npm run dev` |
 
-An `Offline: incomplete` badge almost always means the server rejected those files — see the file
+An `Offline: incomplete` badge that stays almost always means the server rejects those files — see the file
 permissions note under [Deployment](#deployment).
 
 The OpenCV WebAssembly build behind the [stabilizer](#stabilization) is precached along with

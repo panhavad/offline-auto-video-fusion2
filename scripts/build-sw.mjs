@@ -13,7 +13,8 @@ import { readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join, posix, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const distDir = fileURLToPath(new URL('../dist', import.meta.url));
+/** The build to generate the worker for; dist/ unless a folder is given. */
+const distDir = process.argv[2] ?? fileURLToPath(new URL('../dist', import.meta.url));
 
 /**
  * Files only face privacy needs. Together they are larger than the rest of the app, so they are
@@ -67,9 +68,10 @@ const ON_DEMAND = ${JSON.stringify(onDemand, null, '\t')};
 // Enough parallelism to keep the connection busy without starving the network on a
 // slow NAS link, where a serial precache would look like it had hung.
 const CONCURRENCY = 6;
+// Pauses in milliseconds before a failed download is tried again.
+const RETRY_DELAYS = [500, 2000, 5000];
 
-// Snapshot of precache progress so a page that loads mid-install can ask for the
-// current state instead of waiting for the next broadcast.
+// Precache progress, broadcast to every page and sent to a page that asks for it.
 let status = {
 	type: 'precache-progress',
 	version: VERSION,
@@ -84,40 +86,85 @@ const broadcast = async () => {
 	for (const client of clients) client.postMessage(status);
 };
 
-const precacheAll = async () => {
-	const cache = await caches.open(CACHE_NAME);
-	status = { ...status, state: 'caching', done: 0, failed: [] };
-	await broadcast();
+const absolute = (url) => new URL(url, self.location.href).href;
 
-	const queue = PRECACHE.slice();
+// Looks at what is really in the cache instead of remembering it: a worker is stopped whenever it
+// is idle and forgets everything, and the browser or the user may have removed files meanwhile.
+const missingFiles = async () => {
+	const cache = await caches.open(CACHE_NAME);
+	const present = new Set((await cache.keys()).map((request) => request.url));
+	return PRECACHE.filter((url) => !present.has(absolute(url)));
+};
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const store = async (cache, url) => {
+	// Build output carries a content hash in its name, so whatever did not change since the previous
+	// version is taken from there, which makes an update quick and leaves less that can go wrong.
+	if (url.startsWith('./assets/')) {
+		const known = await caches.match(url, { ignoreVary: true });
+		if (known) {
+			await cache.put(url, known);
+			return;
+		}
+	}
+	for (let attempt = 0; ; attempt++) {
+		let redirected = false;
+		try {
+			// 'reload' bypasses the HTTP cache so a precache always stores fresh bytes. Redirects
+			// (for example /app/ while signed out) are not content and must never be stored.
+			const response = await fetch(new Request(url, { cache: 'reload', redirect: 'manual' }));
+			redirected = response.type === 'opaqueredirect';
+			if (!response.ok || response.type !== 'basic') throw new Error('HTTP ' + response.status);
+			await cache.put(url, response);
+			return;
+		} catch (error) {
+			// A server that is just restarting for the update answers again a moment later.
+			if (redirected || attempt >= RETRY_DELAYS.length) throw error;
+			await wait(RETRY_DELAYS[attempt]);
+		}
+	}
+};
+
+const download = async (urls) => {
+	const queue = urls.slice();
 	const failed = [];
-	let done = 0;
+	let done = PRECACHE.length - urls.length;
+	status = { ...status, state: 'caching', done, failed: [] };
+	await broadcast();
+	const cache = await caches.open(CACHE_NAME);
 
 	const drain = async () => {
 		for (;;) {
 			const url = queue.shift();
 			if (url === undefined) return;
 			try {
-				// 'reload' bypasses the HTTP cache so a precache always stores fresh bytes. Redirects
-				// (for example /app/ while signed out) are not content and must never be stored.
-				const response = await fetch(new Request(url, { cache: 'reload', redirect: 'manual' }));
-				if (!response.ok || response.type !== 'basic') throw new Error('HTTP ' + response.status);
-				await cache.put(url, response);
+				await store(cache, url);
+				done += 1;
 			} catch {
 				// Individual failures must not abort the install the way cache.addAll would:
 				// one unreadable asset would otherwise leave the app with no worker at all.
 				failed.push(url);
 			}
-			done += 1;
-			status = { ...status, done, failed: failed.slice() };
+			status = { ...status, done };
 			await broadcast();
 		}
 	};
 
 	await Promise.all(Array.from({ length: Math.min(CONCURRENCY, queue.length) }, drain));
 
-	status = { ...status, state: failed.length ? 'incomplete' : 'ready', done, failed: failed.slice() };
+	status = { ...status, state: failed.length ? 'incomplete' : 'ready', done, failed };
 	await broadcast();
+};
+
+let downloading = null;
+
+/** Brings the cache up to date with PRECACHE; resolves at once when nothing is missing. */
+const complete = (urls) => {
+	downloading ??= download(urls).finally(() => {
+		downloading = null;
+	});
+	return downloading;
 };
 
 // Names carry a content hash, so a copy cached by an older version is still the right file.
@@ -129,35 +176,50 @@ const keepOnDemand = async () => {
 	}
 };
 
+const dropOldCaches = async () => {
+	const keys = await caches.keys();
+	await Promise.all(
+		keys.filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME).map((key) => caches.delete(key)),
+	);
+};
+
+/** True once a newer version is taking over, which must not be held up or cleaned up after. */
+const isOutgoing = () =>
+	Boolean(self.registration.installing || self.registration.waiting) || self.serviceWorker?.state === 'redundant';
+
 self.addEventListener('install', (event) => {
 	event.waitUntil(
-		precacheAll()
+		missingFiles()
+			.then(complete)
 			.then(keepOnDemand)
 			.then(() => self.skipWaiting()),
 	);
 });
 
+// A page asks for the state on every visit. That is also the moment gaps are repaired, so nobody
+// ever has to clear the cache by hand: the answer is immediate, the outcome follows as a broadcast.
 self.addEventListener('message', (event) => {
 	const data = event.data;
+	if (data && data.type === 'take-over') event.waitUntil(self.skipWaiting());
 	if (!data || data.type !== 'precache-status') return;
-	const port = event.ports && event.ports[0];
-	if (port) port.postMessage(status);
-	else if (event.source) event.source.postMessage(status);
+	const answer = async () => {
+		let repair = downloading;
+		if (!repair && !isOutgoing()) {
+			await dropOldCaches();
+			const missing = await missingFiles();
+			if (missing.length) repair = complete(missing);
+			else status = { ...status, state: 'ready', done: PRECACHE.length, failed: [] };
+		}
+		const port = event.ports && event.ports[0];
+		if (port) port.postMessage(status);
+		else if (event.source) event.source.postMessage(status);
+		await repair;
+	};
+	event.waitUntil(answer());
 });
 
 self.addEventListener('activate', (event) => {
-	event.waitUntil(
-		caches
-			.keys()
-			.then((keys) =>
-				Promise.all(
-					keys
-						.filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME)
-						.map((key) => caches.delete(key)),
-				),
-			)
-			.then(() => self.clients.claim()),
-	);
+	event.waitUntil(dropOldCaches().then(() => self.clients.claim()));
 });
 
 self.addEventListener('fetch', (event) => {

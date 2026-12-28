@@ -2572,21 +2572,20 @@ const setOfflineBadge = (text: string, variant: 'ok' | 'warn' | 'bad' | 'muted',
 	ui.offlineBadge.title = title;
 };
 
-/** Asks a worker for its precache snapshot, so a reload mid-install still shows progress. */
-const requestPrecacheStatus = (worker: ServiceWorker | null) =>
+/** Asks a worker what is cached. It answers from the cache itself and repairs what is missing. */
+const requestPrecacheStatus = (worker: ServiceWorker) =>
 	new Promise<PrecacheProgress | null>((resolve) => {
-		if (!worker) {
-			resolve(null);
-			return;
-		}
 		const channel = new MessageChannel();
-		const timer = setTimeout(() => resolve(null), 2000);
+		const timer = setTimeout(() => resolve(null), 10_000);
 		channel.port1.onmessage = (event) => {
 			clearTimeout(timer);
 			resolve((event.data as PrecacheProgress | undefined) ?? null);
 		};
 		worker.postMessage({ type: 'precache-status' }, [channel.port2]);
 	});
+
+/** Pauses before an incomplete offline copy is repaired again; the last one repeats. */
+const OFFLINE_RETRY_MS = [15_000, 60_000, 300_000];
 
 /** Resolves once the registration has an active worker, or `failed` if install gave up. */
 const waitForActivation = (registration: ServiceWorkerRegistration) =>
@@ -2625,14 +2624,18 @@ const registerServiceWorker = async () => {
 
 	setOfflineBadge('Offline: caching…', 'muted', 'Downloading the app so it keeps working without a network.');
 
-	let settled = false;
+	let registration: ServiceWorkerRegistration | null = null;
+	let readyVersion = '';
 	let loggedFailures = false;
+	let retries = 0;
+	let retryTimer = 0;
+	/** A new version that was already waiting to take over at the previous check. */
+	let stalled: ServiceWorker | null = null;
 
 	const applyStatus = (data: PrecacheProgress) => {
 		if (data.state === 'caching') {
-			// Only report progress while nothing terminal has been shown, so a late burst of
-			// queued messages cannot drag the badge back from "ready" to a percentage.
-			if (settled) return;
+			// A late progress message must not drag the badge back once that version is ready.
+			if (data.version === readyVersion) return;
 			const percent = data.total > 0 ? Math.floor((data.done / data.total) * 100) : 0;
 			setOfflineBadge(
 				`Offline: caching ${percent}%`,
@@ -2642,26 +2645,67 @@ const registerServiceWorker = async () => {
 			return;
 		}
 		if (data.state === 'ready') {
-			settled = true;
+			readyVersion = data.version;
+			retries = 0;
+			clearTimeout(retryTimer);
 			setOfflineBadge('Offline: ready', 'ok', `All ${data.total} files are cached. The app runs without a network.`);
 			return;
 		}
 		if (data.state === 'incomplete') {
-			settled = true;
+			// A new version is still on its way and repairs itself once it has taken over; the outgoing one
+			// may miss files the server no longer has. Neither says anything about the final state.
+			if (registration?.installing || registration?.waiting) {
+				checkLater(OFFLINE_RETRY_MS[0]);
+				return;
+			}
+			checkLater(OFFLINE_RETRY_MS[Math.min(retries++, OFFLINE_RETRY_MS.length - 1)]);
 			const names = data.failed.map((url) => url.replace(/^\.\//, ''));
 			setOfflineBadge(
 				`Offline: incomplete (${data.failed.length})`,
 				'warn',
-				`These files could not be cached: ${names.join(', ')}`,
+				`These files could not be cached yet: ${names.join(', ')}. This is retried automatically.`,
 			);
 			if (!loggedFailures) {
 				loggedFailures = true;
 				addLog(
-					`Offline caching finished with ${data.failed.length} of ${data.total} file(s) unavailable: ${names.slice(0, 8).join(', ')}${names.length > 8 ? ', …' : ''}. The server rejected or could not serve them — check file permissions on the deployment.`,
+					`Offline caching finished with ${data.failed.length} of ${data.total} file(s) unavailable: ${names.slice(0, 8).join(', ')}${names.length > 8 ? ', …' : ''}. It is retried automatically; if this stays, check file permissions on the deployment.`,
 					'warn',
 				);
 			}
 		}
+	};
+
+	/**
+	 * The worker is the only one who knows which files belong to its version. The page must not judge
+	 * that by its own script tags: a proxy such as Cloudflare adds scripts that are never cached.
+	 */
+	const check = async () => {
+		const worker = registration?.active;
+		if (!registration || !worker) return;
+		if (registration.installing || registration.waiting) {
+			// Never message the outgoing version: an event that reaches it during the handover can leave
+			// Chrome stuck between the two, with every reload hanging. The new one reports by itself, and
+			// is only nudged when it is still waiting long after it was ready.
+			if (registration.waiting && registration.waiting === stalled) stalled.postMessage({ type: 'take-over' });
+			stalled = registration.waiting;
+			checkLater(OFFLINE_RETRY_MS[0]);
+			return;
+		}
+		stalled = null;
+		const reported = await requestPrecacheStatus(worker);
+		if (worker !== registration?.active) return;
+		if (reported?.type === 'precache-progress' && reported.state !== 'idle') {
+			applyStatus(reported);
+			return;
+		}
+		// No answer, or a worker from before it could check its cache: move on to the current one.
+		checkLater(OFFLINE_RETRY_MS[0]);
+		await registration.update().catch(() => undefined);
+	};
+
+	const checkLater = (delayMs: number) => {
+		clearTimeout(retryTimer);
+		retryTimer = window.setTimeout(() => void check(), delayMs);
 	};
 
 	navigator.serviceWorker.addEventListener('message', (event) => {
@@ -2669,39 +2713,23 @@ const registerServiceWorker = async () => {
 		if (!data || data.type !== 'precache-progress') return;
 		applyStatus(data);
 	});
+	// A new version has taken over, possibly after its last progress message was missed.
+	navigator.serviceWorker.addEventListener('controllerchange', () => void check());
+	window.addEventListener('online', () => void check());
 
 	try {
 		// The worker lives at the site root so its scope covers the landing page, sign-in and the app.
 		// updateViaCache 'none' makes every update check fetch sw.js from the server, never a cache.
-		const registration = await navigator.serviceWorker.register('../sw.js', { scope: '../', updateViaCache: 'none' });
+		registration = await navigator.serviceWorker.register('../sw.js', { scope: '../', updateViaCache: 'none' });
 		if ((await waitForActivation(registration)) === 'failed') {
 			setOfflineBadge('Offline: failed', 'warn', 'The service worker could not be installed.');
 			addLog('The offline service worker failed to install, so the app will need the server on every load.', 'warn');
 			return;
 		}
 		void keepFaceDetectorOffline();
-		if (settled) return;
-
-		// No progress broadcast arrived: the worker was already installed on an earlier visit and
-		// may have been restarted since, losing its in-memory snapshot. Ask it, then fall back to
-		// checking that the URLs this page actually needs are reachable from the cache.
-		const reported = await requestPrecacheStatus(registration.active ?? navigator.serviceWorker.controller);
-		if (reported?.type === 'precache-progress' && (reported.state === 'ready' || reported.state === 'incomplete')) {
-			applyStatus(reported);
-			return;
-		}
-
-		const assets = [
-			location.href,
-			...Array.from(document.querySelectorAll<HTMLScriptElement>('script[src]')).map((node) => node.src),
-			...Array.from(document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')).map((node) => node.href),
-		];
-		const hits = await Promise.all(assets.map((url) => caches.match(url, { ignoreVary: true })));
-		if (registration.active && hits.every(Boolean)) {
-			setOfflineBadge('Offline: ready', 'ok', 'The app is cached and runs without a network.');
-		} else {
-			setOfflineBadge('Offline: incomplete', 'warn', 'Some files are missing from the offline cache.');
-		}
+		// `register` only resolves once a running update is installed, which is when the handover
+		// starts. If that update has already reported, there is nothing left to ask.
+		if (!readyVersion) await check();
 	} catch {
 		setOfflineBadge('Offline: unavailable', 'warn', 'The service worker could not be registered.');
 	}
