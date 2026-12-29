@@ -287,6 +287,21 @@ export const readMetadataCreationDate = (tags: { date?: Date; raw?: RawTags }): 
 	return isPlausibleDate(date) ? date : null;
 };
 
+/**
+ * Reads the offset from UTC that the camera stored with its recording time, in minutes, e.g. 540
+ * for `2026-08-22T08:34:25+0900`. `Z` only says that the value is UTC, not where the clip was
+ * filmed, so it counts as unknown.
+ */
+export const readMetadataUtcOffset = (raw: RawTags): number | null => {
+	for (const key of CREATION_DATE_KEYS) {
+		const text = tagText(raw?.[key]);
+		if (!text || parseCreationDateTag(text) === null) continue;
+		const match = /([+-])(\d{2}):?(\d{2})?$/.exec(ISO_DATE_TIME_PATTERN.exec(text)?.[8] ?? '');
+		return match ? (match[1] === '-' ? -1 : 1) * (Number(match[2]) * 60 + Number(match[3] ?? 0)) : null;
+	}
+	return null;
+};
+
 /** One ISO 6709 coordinate: `±DD.DDD`, `±DDMM.MMM` or `±DDMMSS.SS` (three degree digits for longitude). */
 const parseIso6709Part = (part: string, degreeDigits: number): number | null => {
 	const sign = part[0] === '-' ? -1 : 1;

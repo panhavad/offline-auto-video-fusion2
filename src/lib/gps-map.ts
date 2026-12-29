@@ -9,6 +9,8 @@ export interface GpsOverlayInput {
 	 * It drives the date & time readout.
 	 */
 	clipStartTime: number | null;
+	/** Offset from UTC the camera stored, in minutes, or null to show times in this device's zone. */
+	utcOffsetMinutes: number | null;
 	/**
 	 * Point on the GPS timeline the clip's first frame is matched to (see `planGpsMatches`); every
 	 * frame shows the track position at this time plus the elapsed seconds. Falls back to
@@ -505,11 +507,13 @@ export class GpsMiniMap {
 						? this.input.clipStartTime + seconds * 1000
 						: current.point.timestamp;
 					if (clock !== null) {
-						const date = new Date(clock);
+						// Moved by the offset and read as UTC, which shows the wall time of the place.
+						const offset = this.input.utcOffsetMinutes ?? -new Date(clock).getTimezoneOffset();
+						const date = new Date(clock + offset * 60_000);
 						const pad = (value: number) => String(value).padStart(2, '0');
 						label =
-							`${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ` +
-							`${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+							`${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())} ` +
+							`${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())}`;
 					}
 				}
 				if (label) context.fillText(label, this.padding, y, this.width - this.padding * 2);

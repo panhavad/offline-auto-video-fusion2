@@ -60,6 +60,7 @@ import {
 	parseCreationDateFromName,
 	readContainerCreationDate,
 	readMetadataCreationDate,
+	readMetadataUtcOffset,
 	readRecordedLocation,
 	resolveCreationDate,
 } from '../lib/video-date';
@@ -179,6 +180,7 @@ async function probeFile(id: string, file: File): Promise<void> {
 		codec: null,
 		createdAt: null,
 		createdAtSource: null,
+		createdAtUtcOffset: null,
 		location: null,
 		thumbnail: null,
 	};
@@ -223,10 +225,12 @@ async function probeFile(id: string, file: File): Promise<void> {
 		// The "CreateDate" tag is the true start of the recording; the container header is often
 		// stamped when the file was finalised or edited, so it is only the fallback.
 		let createdAt: number | null = null;
+		let utcOffset: number | null = null;
 		let location: ProbeResult['location'] = null;
 		try {
 			const tags = await input.getMetadataTags();
 			createdAt = readMetadataCreationDate(tags);
+			utcOffset = readMetadataUtcOffset(tags.raw);
 			location = readRecordedLocation(tags.raw);
 		} catch {
 			createdAt = null;
@@ -263,6 +267,7 @@ async function probeFile(id: string, file: File): Promise<void> {
 				codec,
 				createdAt: recorded.value,
 				createdAtSource: recorded.source,
+				createdAtUtcOffset: recorded.source === 'metadata' ? utcOffset : null,
 				location,
 				thumbnail,
 			},
@@ -836,6 +841,7 @@ async function runMerge(request: MergeRequest): Promise<void> {
 					? {
 							points: gpsTrack.points,
 							clipStartTime: shift(item.recordedAt),
+							utcOffsetMinutes: item.recordedAtUtcOffset,
 							trackStartTime: shift(match?.trackStartTime ?? item.recordedAt),
 							matchToleranceMs: match?.toleranceMs ?? settings.gpsMatchTolerance * 60_000,
 							clipDuration: item.plannedSeconds,
@@ -854,6 +860,19 @@ async function runMerge(request: MergeRequest): Promise<void> {
 							avoid: titleArea,
 						}
 					: null,
+				clock:
+					settings.clockEnabled && item.recordedAt !== null
+						? {
+								startTime: item.recordedAt + offsetMs,
+								utcOffsetMinutes: item.recordedAtUtcOffset,
+								timeZone: item.stamp?.timeZone ?? null,
+								position: settings.clockPosition,
+								size: settings.clockSize,
+								showDate: settings.clockShowDate,
+								safeArea,
+								avoid: item.intro ? [] : [overlayRect(overlay, width, height)],
+							}
+						: null,
 				stamp: stampEnabled(settings)
 					? {
 							showTime: settings.stampShowTime,
@@ -861,6 +880,7 @@ async function runMerge(request: MergeRequest): Promise<void> {
 							showWeather: settings.stampShowWeather,
 							position: settings.stampPosition,
 							startTime: shift(item.recordedAt),
+							utcOffsetMinutes: item.recordedAtUtcOffset,
 							info: item.stamp,
 							safeArea,
 							avoid: item.intro ? [] : [overlayRect(overlay, width, height)],

@@ -6,6 +6,7 @@
  * Two `<video>` elements take turns: while one plays the current segment, the other is already
  * seeked to the start of the next one, so cuts happen without a loading gap.
  */
+import { ClockOverlay, type ClockInput } from './lib/clock-overlay';
 import {
 	BlurredBackdrop,
 	applyEffectOverlay,
@@ -34,6 +35,7 @@ export interface PreviewSegment {
 	intro: boolean;
 	gps: GpsOverlayInput | null;
 	stamp: InfoStampInput | null;
+	clock: ClockInput | null;
 	seed: number;
 }
 
@@ -129,6 +131,7 @@ export class PreviewPlayer {
 	private backdrop: BlurredBackdrop | null = null;
 	private readonly gpsMaps = new Map<string, GpsMiniMap>();
 	private readonly stamps = new Map<string, InfoStamp>();
+	private readonly clocks = new Map<string, ClockOverlay>();
 	private readonly urls = new Map<File, string>();
 
 	constructor(
@@ -177,6 +180,7 @@ export class PreviewPlayer {
 		this.composition = composition;
 		this.gpsMaps.clear();
 		this.stamps.clear();
+		this.clocks.clear();
 
 		if (sizeChanged && composition) {
 			// Resizing clears the canvas, so there is no previous picture left to hold on to.
@@ -468,14 +472,34 @@ export class PreviewPlayer {
 		return map;
 	}
 
+	private clockFor(segment: PreviewSegment): ClockOverlay | null {
+		if (!segment.clock || !this.composition) return null;
+		let clock = this.clocks.get(segment.id);
+		if (!clock) {
+			const { width, height } = this.composition;
+			const gps = this.gpsMapFor(segment);
+			clock = new ClockOverlay(
+				{ ...segment.clock, avoid: [...(segment.clock.avoid ?? []), ...(gps ? [gps.frameRect] : [])] },
+				width,
+				height,
+			);
+			this.clocks.set(segment.id, clock);
+		}
+		return clock;
+	}
+
 	private stampFor(segment: PreviewSegment): InfoStamp | null {
 		if (!segment.stamp || !this.composition) return null;
 		let stamp = this.stamps.get(segment.id);
 		if (!stamp) {
 			const { width, height } = this.composition;
 			const gps = this.gpsMapFor(segment);
+			const clock = this.clockFor(segment);
 			stamp = new InfoStamp(
-				{ ...segment.stamp, avoid: [...(segment.stamp.avoid ?? []), ...(gps ? [gps.frameRect] : [])] },
+				{
+					...segment.stamp,
+					avoid: [...(segment.stamp.avoid ?? []), ...(gps ? [gps.frameRect] : []), ...(clock ? [clock.frameRect] : [])],
+				},
 				width,
 				height,
 			);
@@ -557,6 +581,7 @@ export class PreviewPlayer {
 		if (!segment.intro) drawOverlay();
 		this.gpsMapFor(segment)?.draw(ctx, local);
 		this.stampFor(segment)?.draw(ctx, local);
+		this.clockFor(segment)?.draw(ctx, local);
 		if (segment.intro) drawOverlay();
 		if (this.showSafeArea && composition.safeArea) this.drawSafeArea(composition.safeArea);
 	}

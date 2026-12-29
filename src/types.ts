@@ -51,6 +51,7 @@ export type GpsInfoItem = 'altitude' | 'distance' | 'date-time' | 'speed' | 'coo
  * it detects; `strict` is more sensitive and leaves wider margins around each passage.
  */
 export type VoiceRemovalSetting = 'off' | 'auto' | 'strict';
+export type ClockPosition = 'top-left' | 'top-center' | 'top-right' | 'bottom-left' | 'bottom-center' | 'bottom-right';
 export type InfoStampPosition = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
 
 /** Weather at the place and hour a clip was recorded. */
@@ -126,6 +127,8 @@ export interface ProbeResult {
 	createdAt: number | null;
 	/** Which of the possible clocks {@link createdAt} came from, or null when none had a date. */
 	createdAtSource: CreationDateSource | null;
+	/** Offset from UTC stored with {@link createdAt}, in minutes, or null when the file has none. */
+	createdAtUtcOffset: number | null;
 	/** Location embedded in the video by the camera, or null when there is none. */
 	location: RecordedLocation | null;
 	/** Small JPEG preview of an early frame, or null when no frame could be decoded. */
@@ -158,6 +161,12 @@ export interface MergeSettings {
 	stampShowLocation: boolean;
 	stampShowWeather: boolean;
 	stampPosition: InfoStampPosition;
+	/** Shows a clock that starts at each clip's recording time and counts up with the video. */
+	clockEnabled: boolean;
+	clockPosition: ClockPosition;
+	/** Height of the digits as a percentage of the frame's short edge. */
+	clockSize: number;
+	clockShowDate: boolean;
 	includeAudio: boolean;
 	preferHardware: boolean;
 	accelerationMode: AccelerationMode;
@@ -221,6 +230,8 @@ export interface MergeItem {
 	recordedAt: number | null;
 	/** Which clock {@link recordedAt} came from, used to flag less reliable GPS matches. */
 	recordedAtSource: CreationDateSource | null;
+	/** Offset from UTC the camera stored with {@link recordedAt}, in minutes, or null. */
+	recordedAtUtcOffset: number | null;
 	/** Location embedded in the clip, used to verify and rescue GPS matches. */
 	recordedLocation: RecordedLocation | null;
 	/** Highlight segment to cut from the clip, or null to use it from the start (merge mode). */

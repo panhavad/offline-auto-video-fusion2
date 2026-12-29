@@ -1,26 +1,71 @@
 {
-	"startedAt": "2026-12-28T15:50:36.468Z",
+	"startedAt": "2026-12-29T05:16:51.699Z",
 	"node": "v26.15.1",
 	"platform": "win32-x64",
 	"ok": true,
 	"typecheck": {
 		"ok": true,
-		"ms": 11903
+		"ms": 24601
 	},
 	"tests": {
-		"total": 178,
-		"passed": 177,
+		"total": 186,
+		"passed": 185,
 		"failed": 0,
 		"skipped": 1,
-		"ms": 14592,
+		"ms": 41924,
 		"results": [
+			{
+				"file": "clock.test.mjs",
+				"category": "Clock",
+				"suite": "clock on the video",
+				"name": "starts at the wall time the camera showed, whatever zone this device is in",
+				"status": "passed",
+				"ms": 159,
+				"error": null
+			},
+			{
+				"file": "clock.test.mjs",
+				"category": "Clock",
+				"suite": "clock on the video",
+				"name": "counts up with the video",
+				"status": "passed",
+				"ms": 7,
+				"error": null
+			},
+			{
+				"file": "clock.test.mjs",
+				"category": "Clock",
+				"suite": "clock on the video",
+				"name": "moves on to the next day at midnight",
+				"status": "passed",
+				"ms": 3,
+				"error": null
+			},
+			{
+				"file": "clock.test.mjs",
+				"category": "Clock",
+				"suite": "clock on the video",
+				"name": "names an offset the way the time zone label of the stamp needs it",
+				"status": "passed",
+				"ms": 14,
+				"error": null
+			},
+			{
+				"file": "clock.test.mjs",
+				"category": "Clock",
+				"suite": "clock on the video",
+				"name": "uses the zone of the place when the camera stored no offset, and survives an unknown one",
+				"status": "passed",
+				"ms": 73,
+				"error": null
+			},
 			{
 				"file": "face-track.test.mjs",
 				"category": "Face privacy",
 				"suite": "face tracking",
 				"name": "follows a moving face between two examined frames",
 				"status": "passed",
-				"ms": 2,
+				"ms": 22,
 				"error": null
 			},
 			{
@@ -29,7 +74,7 @@
 				"suite": "face tracking",
 				"name": "keeps a face covered while it is not detected for a moment",
 				"status": "passed",
-				"ms": 0,
+				"ms": 49,
 				"error": null
 			},
 			{
@@ -38,7 +83,7 @@
 				"suite": "face tracking",
 				"name": "covers a face just before its first and after its last detection, but not for longer",
 				"status": "passed",
-				"ms": 0,
+				"ms": 80,
 				"error": null
 			},
 			{
@@ -47,7 +92,7 @@
 				"suite": "face tracking",
 				"name": "lets a weak detection continue a face, but never start one",
 				"status": "passed",
-				"ms": 0,
+				"ms": 2,
 				"error": null
 			},
 			{
@@ -56,7 +101,7 @@
 				"suite": "face tracking",
 				"name": "ignores an unsure detection in one single frame, and keeps a certain one",
 				"status": "passed",
-				"ms": 0,
+				"ms": 11,
 				"error": null
 			},
 			{
@@ -65,7 +110,7 @@
 				"suite": "face tracking",
 				"name": "keeps neighbouring faces apart",
 				"status": "passed",
-				"ms": 0,
+				"ms": 5,
 				"error": null
 			},
 			{
@@ -74,7 +119,7 @@
 				"suite": "face tracking",
 				"name": "asks for a closer look when a face appears, disappears or moves, not when it stays",
 				"status": "passed",
-				"ms": 0,
+				"ms": 2,
 				"error": null
 			},
 			{
@@ -83,7 +128,7 @@
 				"suite": "face tracking",
 				"name": "reports each face once, with its most certain box",
 				"status": "passed",
-				"ms": 1,
+				"ms": 4,
 				"error": null
 			},
 			{
@@ -92,7 +137,7 @@
 				"suite": "no emoji anywhere",
 				"name": "index.html",
 				"status": "passed",
-				"ms": 6,
+				"ms": 29,
 				"error": null
 			},
 			{
@@ -101,7 +146,7 @@
 				"suite": "no emoji anywhere",
 				"name": "login/index.html",
 				"status": "passed",
-				"ms": 4,
+				"ms": 46,
 				"error": null
 			},
 			{
@@ -110,7 +155,7 @@
 				"suite": "no emoji anywhere",
 				"name": "app/index.html",
 				"status": "passed",
-				"ms": 5,
+				"ms": 41,
 				"error": null
 			},
 			{
@@ -119,7 +164,7 @@
 				"suite": "no emoji anywhere",
 				"name": "README.md",
 				"status": "passed",
-				"ms": 6,
+				"ms": 10,
 				"error": null
 			},
 			{
@@ -128,7 +173,7 @@
 				"suite": "no emoji anywhere",
 				"name": "src/app/shell.ts",
 				"status": "passed",
-				"ms": 3,
+				"ms": 4,
 				"error": null
 			},
 			{
@@ -137,7 +182,7 @@
 				"suite": "no emoji anywhere",
 				"name": "src/assets/retinaface-LICENSE.txt",
 				"status": "passed",
-				"ms": 4,
+				"ms": 6,
 				"error": null
 			},
 			{
@@ -146,7 +191,7 @@
 				"suite": "no emoji anywhere",
 				"name": "src/dev/test-media.ts",
 				"status": "passed",
-				"ms": 3,
+				"ms": 6,
 				"error": null
 			},
 			{
@@ -164,7 +209,7 @@
 				"suite": "no emoji anywhere",
 				"name": "src/lib/audio.ts",
 				"status": "passed",
-				"ms": 3,
+				"ms": 2,
 				"error": null
 			},
 			{
@@ -173,7 +218,25 @@
 				"suite": "no emoji anywhere",
 				"name": "src/lib/canvas-icons.ts",
 				"status": "passed",
-				"ms": 3,
+				"ms": 4,
+				"error": null
+			},
+			{
+				"file": "requirements.test.mjs",
+				"category": "Project requirements",
+				"suite": "no emoji anywhere",
+				"name": "src/lib/clock-overlay.ts",
+				"status": "passed",
+				"ms": 6,
+				"error": null
+			},
+			{
+				"file": "requirements.test.mjs",
+				"category": "Project requirements",
+				"suite": "no emoji anywhere",
+				"name": "src/lib/clock-time.ts",
+				"status": "passed",
+				"ms": 7,
 				"error": null
 			},
 			{
@@ -182,7 +245,7 @@
 				"suite": "no emoji anywhere",
 				"name": "src/lib/effects.ts",
 				"status": "passed",
-				"ms": 3,
+				"ms": 9,
 				"error": null
 			},
 			{
@@ -200,7 +263,7 @@
 				"suite": "no emoji anywhere",
 				"name": "src/lib/face-detector.ts",
 				"status": "passed",
-				"ms": 3,
+				"ms": 5,
 				"error": null
 			},
 			{
@@ -209,7 +272,7 @@
 				"suite": "no emoji anywhere",
 				"name": "src/lib/face-track.ts",
 				"status": "passed",
-				"ms": 3,
+				"ms": 5,
 				"error": null
 			},
 			{
@@ -218,7 +281,7 @@
 				"suite": "no emoji anywhere",
 				"name": "src/lib/format.ts",
 				"status": "passed",
-				"ms": 2,
+				"ms": 7,
 				"error": null
 			},
 			{
@@ -236,7 +299,7 @@
 				"suite": "no emoji anywhere",
 				"name": "src/lib/gps-map.ts",
 				"status": "passed",
-				"ms": 2,
+				"ms": 7,
 				"error": null
 			},
 			{
@@ -245,7 +308,7 @@
 				"suite": "no emoji anywhere",
 				"name": "src/lib/gps-match.ts",
 				"status": "passed",
-				"ms": 3,
+				"ms": 7,
 				"error": null
 			},
 			{
@@ -263,7 +326,7 @@
 				"suite": "no emoji anywhere",
 				"name": "src/lib/hardware.ts",
 				"status": "passed",
-				"ms": 2,
+				"ms": 4,
 				"error": null
 			},
 			{
@@ -272,7 +335,7 @@
 				"suite": "no emoji anywhere",
 				"name": "src/lib/highlight.ts",
 				"status": "passed",
-				"ms": 2,
+				"ms": 12,
 				"error": null
 			},
 			{
@@ -281,7 +344,7 @@
 				"suite": "no emoji anywhere",
 				"name": "src/lib/info-stamp.ts",
 				"status": "passed",
-				"ms": 3,
+				"ms": 7,
 				"error": null
 			},
 			{
@@ -290,7 +353,7 @@
 				"suite": "no emoji anywhere",
 				"name": "src/lib/opencv.ts",
 				"status": "passed",
-				"ms": 2,
+				"ms": 4,
 				"error": null
 			},
 			{
@@ -299,7 +362,7 @@
 				"suite": "no emoji anywhere",
 				"name": "src/lib/place-weather.ts",
 				"status": "passed",
-				"ms": 2,
+				"ms": 3,
 				"error": null
 			},
 			{
@@ -308,7 +371,7 @@
 				"suite": "no emoji anywhere",
 				"name": "src/lib/resolution.ts",
 				"status": "passed",
-				"ms": 2,
+				"ms": 3,
 				"error": null
 			},
 			{
@@ -317,7 +380,7 @@
 				"suite": "no emoji anywhere",
 				"name": "src/lib/safe-area.ts",
 				"status": "passed",
-				"ms": 2,
+				"ms": 9,
 				"error": null
 			},
 			{
@@ -326,7 +389,7 @@
 				"suite": "no emoji anywhere",
 				"name": "src/lib/settings.ts",
 				"status": "passed",
-				"ms": 3,
+				"ms": 81,
 				"error": null
 			},
 			{
@@ -335,7 +398,7 @@
 				"suite": "no emoji anywhere",
 				"name": "src/lib/stabilizer.ts",
 				"status": "passed",
-				"ms": 3,
+				"ms": 45,
 				"error": null
 			},
 			{
@@ -344,7 +407,7 @@
 				"suite": "no emoji anywhere",
 				"name": "src/lib/title-overlay.ts",
 				"status": "passed",
-				"ms": 3,
+				"ms": 5,
 				"error": null
 			},
 			{
@@ -353,7 +416,7 @@
 				"suite": "no emoji anywhere",
 				"name": "src/lib/video-date.ts",
 				"status": "passed",
-				"ms": 3,
+				"ms": 7,
 				"error": null
 			},
 			{
@@ -362,7 +425,7 @@
 				"suite": "no emoji anywhere",
 				"name": "src/lib/voice-removal.ts",
 				"status": "passed",
-				"ms": 3,
+				"ms": 4,
 				"error": null
 			},
 			{
@@ -371,7 +434,7 @@
 				"suite": "no emoji anywhere",
 				"name": "src/main.ts",
 				"status": "passed",
-				"ms": 7,
+				"ms": 18,
 				"error": null
 			},
 			{
@@ -380,7 +443,7 @@
 				"suite": "no emoji anywhere",
 				"name": "src/pages/landing.ts",
 				"status": "passed",
-				"ms": 3,
+				"ms": 6,
 				"error": null
 			},
 			{
@@ -389,7 +452,7 @@
 				"suite": "no emoji anywhere",
 				"name": "src/pages/login.ts",
 				"status": "passed",
-				"ms": 2,
+				"ms": 4,
 				"error": null
 			},
 			{
@@ -407,7 +470,7 @@
 				"suite": "no emoji anywhere",
 				"name": "src/preview-player.ts",
 				"status": "passed",
-				"ms": 3,
+				"ms": 6,
 				"error": null
 			},
 			{
@@ -425,7 +488,7 @@
 				"suite": "no emoji anywhere",
 				"name": "src/shared/icon-set.ts",
 				"status": "passed",
-				"ms": 2,
+				"ms": 3,
 				"error": null
 			},
 			{
@@ -434,7 +497,7 @@
 				"suite": "no emoji anywhere",
 				"name": "src/shared/icons.ts",
 				"status": "passed",
-				"ms": 2,
+				"ms": 5,
 				"error": null
 			},
 			{
@@ -443,7 +506,7 @@
 				"suite": "no emoji anywhere",
 				"name": "src/shared/theme.ts",
 				"status": "passed",
-				"ms": 2,
+				"ms": 82,
 				"error": null
 			},
 			{
@@ -452,7 +515,7 @@
 				"suite": "no emoji anywhere",
 				"name": "src/shared/tour.ts",
 				"status": "passed",
-				"ms": 2,
+				"ms": 97,
 				"error": null
 			},
 			{
@@ -461,7 +524,7 @@
 				"suite": "no emoji anywhere",
 				"name": "src/shared/update-watcher.ts",
 				"status": "passed",
-				"ms": 2,
+				"ms": 7,
 				"error": null
 			},
 			{
@@ -470,7 +533,7 @@
 				"suite": "no emoji anywhere",
 				"name": "src/shared/version.ts",
 				"status": "passed",
-				"ms": 2,
+				"ms": 11,
 				"error": null
 			},
 			{
@@ -479,7 +542,7 @@
 				"suite": "no emoji anywhere",
 				"name": "src/styles.css",
 				"status": "passed",
-				"ms": 2,
+				"ms": 7,
 				"error": null
 			},
 			{
@@ -488,7 +551,7 @@
 				"suite": "no emoji anywhere",
 				"name": "src/types.ts",
 				"status": "passed",
-				"ms": 3,
+				"ms": 29,
 				"error": null
 			},
 			{
@@ -497,7 +560,7 @@
 				"suite": "no emoji anywhere",
 				"name": "src/virtual-modules.d.ts",
 				"status": "passed",
-				"ms": 2,
+				"ms": 7,
 				"error": null
 			},
 			{
@@ -506,7 +569,7 @@
 				"suite": "no emoji anywhere",
 				"name": "src/worker/clip-renderer.ts",
 				"status": "passed",
-				"ms": 2,
+				"ms": 11,
 				"error": null
 			},
 			{
@@ -515,7 +578,7 @@
 				"suite": "no emoji anywhere",
 				"name": "src/worker/pipeline.worker.ts",
 				"status": "passed",
-				"ms": 3,
+				"ms": 57,
 				"error": null
 			},
 			{
@@ -524,7 +587,7 @@
 				"suite": "no emoji anywhere",
 				"name": "server/app.mjs",
 				"status": "passed",
-				"ms": 2,
+				"ms": 19,
 				"error": null
 			},
 			{
@@ -533,7 +596,7 @@
 				"suite": "no emoji anywhere",
 				"name": "server/auth.mjs",
 				"status": "passed",
-				"ms": 2,
+				"ms": 76,
 				"error": null
 			},
 			{
@@ -542,7 +605,7 @@
 				"suite": "no emoji anywhere",
 				"name": "server/config.mjs",
 				"status": "passed",
-				"ms": 2,
+				"ms": 93,
 				"error": null
 			},
 			{
@@ -551,7 +614,7 @@
 				"suite": "no emoji anywhere",
 				"name": "server/http-utils.mjs",
 				"status": "passed",
-				"ms": 2,
+				"ms": 97,
 				"error": null
 			},
 			{
@@ -560,7 +623,7 @@
 				"suite": "no emoji anywhere",
 				"name": "server/index.mjs",
 				"status": "passed",
-				"ms": 1,
+				"ms": 602,
 				"error": null
 			},
 			{
@@ -569,7 +632,7 @@
 				"suite": "no emoji anywhere",
 				"name": "server/static.mjs",
 				"status": "passed",
-				"ms": 2,
+				"ms": 298,
 				"error": null
 			},
 			{
@@ -578,7 +641,7 @@
 				"suite": "no emoji anywhere",
 				"name": "server/store.mjs",
 				"status": "passed",
-				"ms": 2,
+				"ms": 68,
 				"error": null
 			},
 			{
@@ -587,7 +650,7 @@
 				"suite": "no emoji anywhere",
 				"name": "scripts/build-icons.mjs",
 				"status": "passed",
-				"ms": 3,
+				"ms": 66,
 				"error": null
 			},
 			{
@@ -596,7 +659,7 @@
 				"suite": "no emoji anywhere",
 				"name": "scripts/build-sw.mjs",
 				"status": "passed",
-				"ms": 3,
+				"ms": 45,
 				"error": null
 			},
 			{
@@ -605,7 +668,7 @@
 				"suite": "no emoji anywhere",
 				"name": "scripts/dev-api-plugin.d.mts",
 				"status": "passed",
-				"ms": 2,
+				"ms": 51,
 				"error": null
 			},
 			{
@@ -614,7 +677,7 @@
 				"suite": "no emoji anywhere",
 				"name": "scripts/dev-api-plugin.mjs",
 				"status": "passed",
-				"ms": 2,
+				"ms": 54,
 				"error": null
 			},
 			{
@@ -623,7 +686,7 @@
 				"suite": "no emoji anywhere",
 				"name": "scripts/run-tests.mjs",
 				"status": "passed",
-				"ms": 2,
+				"ms": 259,
 				"error": null
 			},
 			{
@@ -632,7 +695,7 @@
 				"suite": "no emoji anywhere",
 				"name": "scripts/version-tracker.d.mts",
 				"status": "passed",
-				"ms": 2,
+				"ms": 69,
 				"error": null
 			},
 			{
@@ -641,7 +704,7 @@
 				"suite": "no emoji anywhere",
 				"name": "scripts/version-tracker.mjs",
 				"status": "passed",
-				"ms": 2,
+				"ms": 8,
 				"error": null
 			},
 			{
@@ -650,7 +713,7 @@
 				"suite": "no emoji anywhere",
 				"name": "public/icon.svg",
 				"status": "passed",
-				"ms": 2,
+				"ms": 9,
 				"error": null
 			},
 			{
@@ -659,7 +722,16 @@
 				"suite": "no emoji anywhere",
 				"name": "public/manifest.webmanifest",
 				"status": "passed",
-				"ms": 2,
+				"ms": 10,
+				"error": null
+			},
+			{
+				"file": "requirements.test.mjs",
+				"category": "Project requirements",
+				"suite": "no emoji anywhere",
+				"name": "tests/clock.test.mjs",
+				"status": "passed",
+				"ms": 6,
 				"error": null
 			},
 			{
@@ -668,7 +740,7 @@
 				"suite": "no emoji anywhere",
 				"name": "tests/face-track.test.mjs",
 				"status": "passed",
-				"ms": 2,
+				"ms": 6,
 				"error": null
 			},
 			{
@@ -677,7 +749,7 @@
 				"suite": "no emoji anywhere",
 				"name": "tests/helpers.mjs",
 				"status": "passed",
-				"ms": 2,
+				"ms": 6,
 				"error": null
 			},
 			{
@@ -686,7 +758,7 @@
 				"suite": "no emoji anywhere",
 				"name": "tests/requirements.test.mjs",
 				"status": "passed",
-				"ms": 2,
+				"ms": 8,
 				"error": null
 			},
 			{
@@ -695,7 +767,7 @@
 				"suite": "no emoji anywhere",
 				"name": "tests/security.test.mjs",
 				"status": "passed",
-				"ms": 3,
+				"ms": 29,
 				"error": null
 			},
 			{
@@ -704,7 +776,7 @@
 				"suite": "no emoji anywhere",
 				"name": "tests/server-api.test.mjs",
 				"status": "passed",
-				"ms": 3,
+				"ms": 10,
 				"error": null
 			},
 			{
@@ -713,7 +785,7 @@
 				"suite": "no emoji anywhere",
 				"name": "tests/service-worker.test.mjs",
 				"status": "passed",
-				"ms": 3,
+				"ms": 11,
 				"error": null
 			},
 			{
@@ -722,7 +794,7 @@
 				"suite": "no emoji anywhere",
 				"name": "tests/static.test.mjs",
 				"status": "passed",
-				"ms": 3,
+				"ms": 11,
 				"error": null
 			},
 			{
@@ -731,7 +803,7 @@
 				"suite": "every input field has an icon inside or next to it",
 				"name": "index.html",
 				"status": "passed",
-				"ms": 2,
+				"ms": 11,
 				"error": null
 			},
 			{
@@ -740,7 +812,7 @@
 				"suite": "every input field has an icon inside or next to it",
 				"name": "login/index.html",
 				"status": "passed",
-				"ms": 2,
+				"ms": 7,
 				"error": null
 			},
 			{
@@ -749,7 +821,7 @@
 				"suite": "every input field has an icon inside or next to it",
 				"name": "app/index.html",
 				"status": "passed",
-				"ms": 3,
+				"ms": 31,
 				"error": null
 			},
 			{
@@ -758,7 +830,7 @@
 				"suite": "pages",
 				"name": "show the version on the sign-in page and inside the app",
 				"status": "passed",
-				"ms": 8,
+				"ms": 46,
 				"error": null
 			},
 			{
@@ -767,7 +839,7 @@
 				"suite": "pages",
 				"name": "offer the light / dark theme toggle on every page",
 				"status": "passed",
-				"ms": 6,
+				"ms": 21,
 				"error": null
 			},
 			{
@@ -776,7 +848,7 @@
 				"suite": "pages",
 				"name": "keep the tour reachable from the app at any time",
 				"status": "passed",
-				"ms": 4,
+				"ms": 20,
 				"error": null
 			},
 			{
@@ -785,7 +857,7 @@
 				"suite": "pages",
 				"name": "let administrators switch the landing page and the sign-in requirement",
 				"status": "passed",
-				"ms": 4,
+				"ms": 13,
 				"error": null
 			},
 			{
@@ -794,7 +866,7 @@
 				"suite": "pages",
 				"name": "use only icons that exist in the shared icon set",
 				"status": "passed",
-				"ms": 10,
+				"ms": 31,
 				"error": null
 			},
 			{
@@ -803,7 +875,7 @@
 				"suite": "docker deployment",
 				"name": "joins the external tunnel_net network",
 				"status": "passed",
-				"ms": 0,
+				"ms": 1,
 				"error": null
 			},
 			{
@@ -812,7 +884,7 @@
 				"suite": "docker deployment",
 				"name": "publishes no host ports and listens on 80 internally",
 				"status": "passed",
-				"ms": 2,
+				"ms": 11,
 				"error": null
 			},
 			{
@@ -821,7 +893,7 @@
 				"suite": "docker deployment",
 				"name": "always builds the app image locally instead of pulling it",
 				"status": "passed",
-				"ms": 0,
+				"ms": 1,
 				"error": null
 			},
 			{
@@ -830,7 +902,7 @@
 				"suite": "docker deployment",
 				"name": "contains no auto-updater",
 				"status": "passed",
-				"ms": 1,
+				"ms": 2,
 				"error": null
 			},
 			{
@@ -839,7 +911,7 @@
 				"suite": "docker deployment",
 				"name": "runs the test suite before producing the runtime image",
 				"status": "passed",
-				"ms": 0,
+				"ms": 6,
 				"error": null
 			},
 			{
@@ -848,7 +920,7 @@
 				"suite": "docker deployment",
 				"name": "keeps every file the test stage reads inside the build context",
 				"status": "passed",
-				"ms": 3,
+				"ms": 30,
 				"error": null
 			},
 			{
@@ -857,7 +929,7 @@
 				"suite": "security headers",
 				"name": "are sent on API responses",
 				"status": "passed",
-				"ms": 3,
+				"ms": 7,
 				"error": null
 			},
 			{
@@ -866,7 +938,7 @@
 				"suite": "security headers",
 				"name": "are sent on static files, with a strict CSP on HTML (clickjacking, XSS)",
 				"status": "passed",
-				"ms": 10,
+				"ms": 42,
 				"error": null
 			},
 			{
@@ -875,7 +947,7 @@
 				"suite": "security headers",
 				"name": "only send HSTS over HTTPS",
 				"status": "passed",
-				"ms": 3,
+				"ms": 5,
 				"error": null
 			},
 			{
@@ -884,7 +956,7 @@
 				"suite": "session cookie",
 				"name": "is HttpOnly, SameSite=Strict and scoped to the site",
 				"status": "passed",
-				"ms": 110,
+				"ms": 344,
 				"error": null
 			},
 			{
@@ -893,7 +965,7 @@
 				"suite": "session cookie",
 				"name": "is Secure behind an HTTPS proxy, and HSTS is sent",
 				"status": "passed",
-				"ms": 193,
+				"ms": 811,
 				"error": null
 			},
 			{
@@ -902,7 +974,7 @@
 				"suite": "session cookie",
 				"name": "can be forced Secure with COOKIE_SECURE=true",
 				"status": "passed",
-				"ms": 119,
+				"ms": 452,
 				"error": null
 			},
 			{
@@ -911,7 +983,7 @@
 				"suite": "credential storage",
 				"name": "stores passwords only as salted scrypt hashes",
 				"status": "passed",
-				"ms": 3,
+				"ms": 5,
 				"error": null
 			},
 			{
@@ -920,7 +992,7 @@
 				"suite": "credential storage",
 				"name": "stores only a hash of the session token (a leaked file cannot be replayed)",
 				"status": "passed",
-				"ms": 2,
+				"ms": 7,
 				"error": null
 			},
 			{
@@ -929,7 +1001,7 @@
 				"suite": "credential storage",
 				"name": "keeps the data file private to the server user",
 				"status": "skipped",
-				"ms": 0,
+				"ms": 1,
 				"error": null
 			},
 			{
@@ -938,7 +1010,7 @@
 				"suite": "cross-site request forgery",
 				"name": "refuses state changes from a foreign Origin",
 				"status": "passed",
-				"ms": 2,
+				"ms": 9,
 				"error": null
 			},
 			{
@@ -947,7 +1019,7 @@
 				"suite": "cross-site request forgery",
 				"name": "refuses an opaque \"null\" Origin",
 				"status": "passed",
-				"ms": 2,
+				"ms": 4,
 				"error": null
 			},
 			{
@@ -956,7 +1028,7 @@
 				"suite": "cross-site request forgery",
 				"name": "refuses cross-site requests that omit Origin",
 				"status": "passed",
-				"ms": 1,
+				"ms": 4,
 				"error": null
 			},
 			{
@@ -965,7 +1037,7 @@
 				"suite": "cross-site request forgery",
 				"name": "only accepts JSON bodies (no simple form posts)",
 				"status": "passed",
-				"ms": 1,
+				"ms": 3,
 				"error": null
 			},
 			{
@@ -974,7 +1046,7 @@
 				"suite": "cross-site request forgery",
 				"name": "does not answer CORS preflights",
 				"status": "passed",
-				"ms": 2,
+				"ms": 5,
 				"error": null
 			},
 			{
@@ -983,7 +1055,7 @@
 				"suite": "brute-force protection",
 				"name": "locks an account after repeated failures, even for the right password",
 				"status": "passed",
-				"ms": 316,
+				"ms": 864,
 				"error": null
 			},
 			{
@@ -992,7 +1064,7 @@
 				"suite": "brute-force protection",
 				"name": "limits guesses per address across usernames (password spraying)",
 				"status": "passed",
-				"ms": 1080,
+				"ms": 1967,
 				"error": null
 			},
 			{
@@ -1001,7 +1073,7 @@
 				"suite": "brute-force protection",
 				"name": "cannot be bypassed with parallel guesses",
 				"status": "passed",
-				"ms": 377,
+				"ms": 501,
 				"error": null
 			},
 			{
@@ -1010,7 +1082,7 @@
 				"suite": "brute-force protection",
 				"name": "behind a proxy uses only the address the proxy appended, not client-sent entries",
 				"status": "passed",
-				"ms": 1365,
+				"ms": 2364,
 				"error": null
 			},
 			{
@@ -1019,7 +1091,7 @@
 				"suite": "brute-force protection",
 				"name": "ignores spoofed X-Forwarded-For unless TRUST_PROXY is on",
 				"status": "passed",
-				"ms": 1384,
+				"ms": 2384,
 				"error": null
 			},
 			{
@@ -1028,7 +1100,7 @@
 				"suite": "brute-force protection",
 				"name": "throttles setup-code guessing",
 				"status": "passed",
-				"ms": 47,
+				"ms": 126,
 				"error": null
 			},
 			{
@@ -1037,7 +1109,7 @@
 				"suite": "authentication and authorization",
 				"name": "requires a session for account and admin endpoints",
 				"status": "passed",
-				"ms": 4,
+				"ms": 13,
 				"error": null
 			},
 			{
@@ -1046,7 +1118,7 @@
 				"suite": "authentication and authorization",
 				"name": "keeps regular users out of administration (privilege escalation)",
 				"status": "passed",
-				"ms": 5,
+				"ms": 21,
 				"error": null
 			},
 			{
@@ -1055,7 +1127,7 @@
 				"suite": "authentication and authorization",
 				"name": "rejects a forged session cookie and clears it",
 				"status": "passed",
-				"ms": 2,
+				"ms": 5,
 				"error": null
 			},
 			{
@@ -1064,7 +1136,7 @@
 				"suite": "authentication and authorization",
 				"name": "does not reveal whether an account exists (user enumeration)",
 				"status": "passed",
-				"ms": 132,
+				"ms": 880,
 				"error": null
 			},
 			{
@@ -1073,7 +1145,7 @@
 				"suite": "authentication and authorization",
 				"name": "rejects usernames with control characters (header and log injection)",
 				"status": "passed",
-				"ms": 1,
+				"ms": 8,
 				"error": null
 			},
 			{
@@ -1082,7 +1154,7 @@
 				"suite": "authentication and authorization",
 				"name": "never returns password hashes",
 				"status": "passed",
-				"ms": 1,
+				"ms": 28,
 				"error": null
 			},
 			{
@@ -1091,7 +1163,7 @@
 				"suite": "authentication and authorization",
 				"name": "uses fixed, relative redirects only (no open redirect)",
 				"status": "passed",
-				"ms": 1,
+				"ms": 6,
 				"error": null
 			},
 			{
@@ -1100,7 +1172,7 @@
 				"suite": "request hardening",
 				"name": "rejects oversized bodies",
 				"status": "passed",
-				"ms": 2,
+				"ms": 23,
 				"error": null
 			},
 			{
@@ -1109,7 +1181,7 @@
 				"suite": "request hardening",
 				"name": "rejects malformed JSON",
 				"status": "passed",
-				"ms": 1,
+				"ms": 15,
 				"error": null
 			},
 			{
@@ -1118,7 +1190,7 @@
 				"suite": "request hardening",
 				"name": "answers unknown API routes and methods with JSON errors",
 				"status": "passed",
-				"ms": 2,
+				"ms": 7,
 				"error": null
 			},
 			{
@@ -1127,7 +1199,7 @@
 				"suite": "request hardening",
 				"name": "blocks path traversal out of the web root",
 				"status": "passed",
-				"ms": 4,
+				"ms": 33,
 				"error": null
 			},
 			{
@@ -1136,7 +1208,7 @@
 				"suite": "request hardening",
 				"name": "never serves dotfiles",
 				"status": "passed",
-				"ms": 1,
+				"ms": 3,
 				"error": null
 			},
 			{
@@ -1145,7 +1217,7 @@
 				"suite": "request hardening",
 				"name": "rejects malformed URLs without crashing",
 				"status": "passed",
-				"ms": 2,
+				"ms": 7,
 				"error": null
 			},
 			{
@@ -1154,7 +1226,7 @@
 				"suite": "request hardening",
 				"name": "only allows GET and HEAD on static files",
 				"status": "passed",
-				"ms": 1,
+				"ms": 2,
 				"error": null
 			},
 			{
@@ -1163,7 +1235,7 @@
 				"suite": "first start and setup",
 				"name": "reports that setup is required and the landing page is on by default",
 				"status": "passed",
-				"ms": 14,
+				"ms": 53,
 				"error": null
 			},
 			{
@@ -1172,7 +1244,7 @@
 				"suite": "first start and setup",
 				"name": "prints the one-time setup code to the log",
 				"status": "passed",
-				"ms": 0,
+				"ms": 1,
 				"error": null
 			},
 			{
@@ -1181,7 +1253,7 @@
 				"suite": "first start and setup",
 				"name": "creates the administrator with the setup code and signs them in",
 				"status": "passed",
-				"ms": 72,
+				"ms": 280,
 				"error": null
 			},
 			{
@@ -1190,7 +1262,7 @@
 				"suite": "first start and setup",
 				"name": "refuses a second setup once an account exists",
 				"status": "passed",
-				"ms": 3,
+				"ms": 8,
 				"error": null
 			},
 			{
@@ -1199,7 +1271,7 @@
 				"suite": "bootstrap administrator from the environment",
 				"name": "creates the account at startup, so no setup is needed",
 				"status": "passed",
-				"ms": 66,
+				"ms": 147,
 				"error": null
 			},
 			{
@@ -1208,7 +1280,7 @@
 				"suite": "sign-in, session and sign-out",
 				"name": "signs in case-insensitively and returns the public user only",
 				"status": "passed",
-				"ms": 66,
+				"ms": 158,
 				"error": null
 			},
 			{
@@ -1217,7 +1289,7 @@
 				"suite": "sign-in, session and sign-out",
 				"name": "rejects a wrong password with a generic message",
 				"status": "passed",
-				"ms": 57,
+				"ms": 146,
 				"error": null
 			},
 			{
@@ -1226,7 +1298,7 @@
 				"suite": "sign-in, session and sign-out",
 				"name": "ends the session on sign-out",
 				"status": "passed",
-				"ms": 73,
+				"ms": 159,
 				"error": null
 			},
 			{
@@ -1235,7 +1307,7 @@
 				"suite": "sign-in, session and sign-out",
 				"name": "reports the deployed version without caching",
 				"status": "passed",
-				"ms": 2,
+				"ms": 6,
 				"error": null
 			},
 			{
@@ -1244,7 +1316,7 @@
 				"suite": "onboarding tour flag",
 				"name": "starts unseen for a new user and is stored once completed",
 				"status": "passed",
-				"ms": 135,
+				"ms": 311,
 				"error": null
 			},
 			{
@@ -1253,7 +1325,7 @@
 				"suite": "onboarding tour flag",
 				"name": "can be reset so the tour shows again",
 				"status": "passed",
-				"ms": 70,
+				"ms": 169,
 				"error": null
 			},
 			{
@@ -1262,7 +1334,7 @@
 				"suite": "landing page switch and page gate",
 				"name": "serves the landing page at the root while it is enabled",
 				"status": "passed",
-				"ms": 5,
+				"ms": 12,
 				"error": null
 			},
 			{
@@ -1271,7 +1343,7 @@
 				"suite": "landing page switch and page gate",
 				"name": "lets an administrator disable it, sending visitors to sign-in or the app",
 				"status": "passed",
-				"ms": 7,
+				"ms": 18,
 				"error": null
 			},
 			{
@@ -1280,7 +1352,7 @@
 				"suite": "landing page switch and page gate",
 				"name": "can turn it back on",
 				"status": "passed",
-				"ms": 8,
+				"ms": 19,
 				"error": null
 			},
 			{
@@ -1289,7 +1361,7 @@
 				"suite": "landing page switch and page gate",
 				"name": "validates the setting",
 				"status": "passed",
-				"ms": 1,
+				"ms": 3,
 				"error": null
 			},
 			{
@@ -1298,7 +1370,7 @@
 				"suite": "landing page switch and page gate",
 				"name": "sends signed-out visitors of the app to sign-in",
 				"status": "passed",
-				"ms": 2,
+				"ms": 5,
 				"error": null
 			},
 			{
@@ -1307,7 +1379,7 @@
 				"suite": "landing page switch and page gate",
 				"name": "normalizes /app and /login to their directory URLs",
 				"status": "passed",
-				"ms": 1,
+				"ms": 3,
 				"error": null
 			},
 			{
@@ -1316,7 +1388,7 @@
 				"suite": "landing page switch and page gate",
 				"name": "opens the app for signed-in users and skips the sign-in page",
 				"status": "passed",
-				"ms": 4,
+				"ms": 11,
 				"error": null
 			},
 			{
@@ -1325,7 +1397,7 @@
 				"suite": "landing page switch and page gate",
 				"name": "does not gate non-navigation requests (service worker precache)",
 				"status": "passed",
-				"ms": 3,
+				"ms": 9,
 				"error": null
 			},
 			{
@@ -1334,7 +1406,7 @@
 				"suite": "free-to-use mode (sign-in not required)",
 				"name": "requires sign-in by default",
 				"status": "passed",
-				"ms": 3,
+				"ms": 9,
 				"error": null
 			},
 			{
@@ -1343,7 +1415,7 @@
 				"suite": "free-to-use mode (sign-in not required)",
 				"name": "lets an administrator open the app to everyone",
 				"status": "passed",
-				"ms": 12,
+				"ms": 27,
 				"error": null
 			},
 			{
@@ -1352,7 +1424,7 @@
 				"suite": "free-to-use mode (sign-in not required)",
 				"name": "sends guests from the root to the app when the landing page is off too",
 				"status": "passed",
-				"ms": 14,
+				"ms": 33,
 				"error": null
 			},
 			{
@@ -1361,7 +1433,7 @@
 				"suite": "free-to-use mode (sign-in not required)",
 				"name": "keeps accounts, sign-in and administration protected",
 				"status": "passed",
-				"ms": 85,
+				"ms": 168,
 				"error": null
 			},
 			{
@@ -1370,7 +1442,7 @@
 				"suite": "free-to-use mode (sign-in not required)",
 				"name": "can require sign-in again",
 				"status": "passed",
-				"ms": 7,
+				"ms": 16,
 				"error": null
 			},
 			{
@@ -1379,7 +1451,7 @@
 				"suite": "free-to-use mode (sign-in not required)",
 				"name": "validates the value",
 				"status": "passed",
-				"ms": 2,
+				"ms": 6,
 				"error": null
 			},
 			{
@@ -1388,7 +1460,7 @@
 				"suite": "user administration",
 				"name": "creates users and lists them without secrets",
 				"status": "passed",
-				"ms": 74,
+				"ms": 170,
 				"error": null
 			},
 			{
@@ -1397,7 +1469,7 @@
 				"suite": "user administration",
 				"name": "creates an account only once when the form is submitted twice at the same time",
 				"status": "passed",
-				"ms": 88,
+				"ms": 158,
 				"error": null
 			},
 			{
@@ -1406,7 +1478,7 @@
 				"suite": "user administration",
 				"name": "rejects duplicates and invalid input",
 				"status": "passed",
-				"ms": 4,
+				"ms": 6,
 				"error": null
 			},
 			{
@@ -1415,7 +1487,7 @@
 				"suite": "user administration",
 				"name": "promotes and demotes users",
 				"status": "passed",
-				"ms": 24,
+				"ms": 43,
 				"error": null
 			},
 			{
@@ -1424,7 +1496,7 @@
 				"suite": "user administration",
 				"name": "protects the last administrator",
 				"status": "passed",
-				"ms": 2,
+				"ms": 4,
 				"error": null
 			},
 			{
@@ -1433,7 +1505,7 @@
 				"suite": "user administration",
 				"name": "resets a password and signs that user out everywhere",
 				"status": "passed",
-				"ms": 231,
+				"ms": 446,
 				"error": null
 			},
 			{
@@ -1442,7 +1514,7 @@
 				"suite": "user administration",
 				"name": "deletes users and their sessions",
 				"status": "passed",
-				"ms": 90,
+				"ms": 160,
 				"error": null
 			},
 			{
@@ -1451,7 +1523,7 @@
 				"suite": "changing your own password",
 				"name": "requires the current password",
 				"status": "passed",
-				"ms": 67,
+				"ms": 119,
 				"error": null
 			},
 			{
@@ -1460,7 +1532,7 @@
 				"suite": "changing your own password",
 				"name": "keeps the current session and ends the others",
 				"status": "passed",
-				"ms": 311,
+				"ms": 497,
 				"error": null
 			},
 			{
@@ -1469,7 +1541,7 @@
 				"suite": "data file compatibility",
 				"name": "keeps accounts across restarts",
 				"status": "passed",
-				"ms": 3,
+				"ms": 4,
 				"error": null
 			},
 			{
@@ -1478,7 +1550,7 @@
 				"suite": "data file compatibility",
 				"name": "loads an older data file that has no settings or tour fields",
 				"status": "passed",
-				"ms": 6,
+				"ms": 10,
 				"error": null
 			},
 			{
@@ -1487,7 +1559,7 @@
 				"suite": "data file compatibility",
 				"name": "refuses to start over a corrupted data file instead of wiping it",
 				"status": "passed",
-				"ms": 4,
+				"ms": 7,
 				"error": null
 			},
 			{
@@ -1496,7 +1568,7 @@
 				"suite": "session lifetime",
 				"name": "expires sessions and clears the stale cookie",
 				"status": "passed",
-				"ms": 82,
+				"ms": 162,
 				"error": null
 			},
 			{
@@ -1505,7 +1577,7 @@
 				"suite": "offline copy",
 				"name": "is complete after an update, without fetching unchanged build output again",
 				"status": "passed",
-				"ms": 4,
+				"ms": 10,
 				"error": null
 			},
 			{
@@ -1514,7 +1586,7 @@
 				"suite": "offline copy",
 				"name": "is reported as ready by a worker that was stopped and started again",
 				"status": "passed",
-				"ms": 3,
+				"ms": 7,
 				"error": null
 			},
 			{
@@ -1523,7 +1595,7 @@
 				"suite": "offline copy",
 				"name": "survives a server that is briefly away while it restarts",
 				"status": "passed",
-				"ms": 2,
+				"ms": 6,
 				"error": null
 			},
 			{
@@ -1532,7 +1604,7 @@
 				"suite": "offline copy",
 				"name": "repairs a file that could not be fetched during the update as soon as a page asks",
 				"status": "passed",
-				"ms": 2,
+				"ms": 7,
 				"error": null
 			},
 			{
@@ -1541,7 +1613,7 @@
 				"suite": "offline copy",
 				"name": "is not touched by an outgoing version, whose leftovers are removed",
 				"status": "passed",
-				"ms": 2,
+				"ms": 5,
 				"error": null
 			},
 			{
@@ -1550,7 +1622,7 @@
 				"suite": "cache rules",
 				"name": "caches content-hashed assets forever and revalidates everything else",
 				"status": "passed",
-				"ms": 1,
+				"ms": 2,
 				"error": null
 			},
 			{
@@ -1559,7 +1631,7 @@
 				"suite": "static file server",
 				"name": "serves pages with the right type and an ETag",
 				"status": "passed",
-				"ms": 14,
+				"ms": 35,
 				"error": null
 			},
 			{
@@ -1568,7 +1640,7 @@
 				"suite": "static file server",
 				"name": "answers a matching If-None-Match with 304",
 				"status": "passed",
-				"ms": 5,
+				"ms": 16,
 				"error": null
 			},
 			{
@@ -1577,7 +1649,7 @@
 				"suite": "static file server",
 				"name": "serves the service worker uncached with root scope allowed",
 				"status": "passed",
-				"ms": 3,
+				"ms": 7,
 				"error": null
 			},
 			{
@@ -1586,7 +1658,7 @@
 				"suite": "static file server",
 				"name": "gzips text assets for clients that accept it",
 				"status": "passed",
-				"ms": 8,
+				"ms": 17,
 				"error": null
 			},
 			{
@@ -1595,7 +1667,7 @@
 				"suite": "static file server",
 				"name": "supports HEAD without a body",
 				"status": "passed",
-				"ms": 2,
+				"ms": 8,
 				"error": null
 			},
 			{
@@ -1604,7 +1676,7 @@
 				"suite": "static file server",
 				"name": "redirects directories to their trailing-slash URL",
 				"status": "passed",
-				"ms": 2,
+				"ms": 4,
 				"error": null
 			},
 			{
@@ -1613,7 +1685,7 @@
 				"suite": "static file server",
 				"name": "returns a 404 page for missing files",
 				"status": "passed",
-				"ms": 2,
+				"ms": 3,
 				"error": null
 			}
 		]

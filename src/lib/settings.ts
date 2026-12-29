@@ -1,6 +1,7 @@
 import type {
 	AccelerationMode,
 	AspectRatioSetting,
+	ClockPosition,
 	FaceBlurSetting,
 	FrameRateSetting,
 	GpsInfoItem,
@@ -45,6 +46,9 @@ const FACE_BLUR_SETTINGS: FaceBlurSetting[] = ['off', 'blur', 'strong', 'pixelat
 const VOICE_REMOVAL_SETTINGS: VoiceRemovalSetting[] = ['off', 'auto', 'strict'];
 const STAMP_POSITIONS: InfoStampPosition[] = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
 
+const CLOCK_POSITIONS: ClockPosition[] = ['top-left', 'top-center', 'top-right', 'bottom-left', 'bottom-center', 'bottom-right'];
+const CLOCK_SIZE_RANGE = { min: 3, max: 25 };
+
 const ACCELERATION_MODES: AccelerationMode[] = ['auto', 'max', 'balanced', 'safe'];
 const GPS_MAP_POSITIONS: GpsMapPosition[] = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
 const GPS_MAP_BACKGROUNDS: GpsMapBackground[] = ['plain', 'map'];
@@ -80,6 +84,9 @@ const clampNumber = (value: unknown, range: { min: number; max: number }, fallba
 	const numeric = Number(value);
 	return Number.isFinite(numeric) ? Math.min(range.max, Math.max(range.min, numeric)) : fallback;
 };
+
+export const sanitizeClockSize = (value: unknown): number =>
+	Math.round(clampNumber(value, CLOCK_SIZE_RANGE, DEFAULT_SETTINGS.clockSize) * 10) / 10;
 
 export const sanitizeHighlightClipSeconds = (value: unknown): number =>
 	Math.round(clampNumber(value, HIGHLIGHT_CLIP_SECONDS_RANGE, DEFAULT_HIGHLIGHT_CLIP_SECONDS) * 10) / 10;
@@ -209,6 +216,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
 	stampShowLocation: false,
 	stampShowWeather: false,
 	stampPosition: 'top-left',
+	clockEnabled: false,
+	clockPosition: 'top-right',
+	clockSize: 8,
+	clockShowDate: true,
 	includeAudio: true,
 	preferHardware: true,
 	accelerationMode: 'auto',
@@ -263,6 +274,10 @@ export const loadSettings = (): AppSettings => {
 			stampShowLocation: parsed.stampShowLocation === true,
 			stampShowWeather: parsed.stampShowWeather === true,
 			stampPosition: oneOf(STAMP_POSITIONS, parsed.stampPosition, DEFAULT_SETTINGS.stampPosition),
+			clockEnabled: parsed.clockEnabled === true,
+			clockPosition: oneOf(CLOCK_POSITIONS, parsed.clockPosition, DEFAULT_SETTINGS.clockPosition),
+			clockSize: sanitizeClockSize(parsed.clockSize),
+			clockShowDate: parsed.clockShowDate ?? DEFAULT_SETTINGS.clockShowDate,
 			includeAudio: DEFAULT_SETTINGS.includeAudio,
 			preferHardware: DEFAULT_SETTINGS.preferHardware,
 			accelerationMode: sanitizeAcceleration(parsed.accelerationMode),

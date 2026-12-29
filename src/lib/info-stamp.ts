@@ -1,7 +1,8 @@
 import type { ClipStampInfo, GeoPoint, InfoStampPosition, MergeSettings, WeatherInfo } from '../types';
 import type { IconName } from '../shared/icon-set';
 import { drawIcon } from './canvas-icons';
-import type { FrameRect, SafeArea } from './safe-area';
+import { offsetZoneName } from './clock-time';
+import { placeOverlay, type FrameRect, type SafeArea } from './safe-area';
 
 /**
  * Burned-in "where and when" stamp: the clip's recording time (ticking with the video, in the
@@ -15,6 +16,8 @@ export interface InfoStampInput {
 	position: InfoStampPosition;
 	/** Wall-clock time of the clip's first frame in ms since the epoch, or null when unknown. */
 	startTime: number | null;
+	/** Offset from UTC the camera stored, in minutes; used while the zone of the place is unknown. */
+	utcOffsetMinutes: number | null;
 	info: ClipStampInfo | null;
 	/** Frame edges covered by a social app's interface; the stamp stays inside the rest. */
 	safeArea?: SafeArea | null;
@@ -117,7 +120,8 @@ export class InfoStamp {
 		frameHeight: number,
 	) {
 		const info = input.info;
-		const timeZone = info?.timeZone ?? null;
+		const timeZone =
+			info?.timeZone ?? (input.utcOffsetMinutes !== null ? offsetZoneName(input.utcOffsetMinutes) : null);
 		this.dateFormat = createFormatter({ weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }, timeZone);
 		this.timeFormat = createFormatter(
 			{ hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23', timeZoneName: 'short' },
@@ -147,8 +151,6 @@ export class InfoStamp {
 			safe && fraction !== undefined ? Math.max(margin, Math.round(edge * fraction)) : margin;
 		const left = inset(safe?.left, frameWidth);
 		const right = inset(safe?.right, frameWidth);
-		const top = inset(safe?.top, frameHeight);
-		const bottom = inset(safe?.bottom, frameHeight);
 
 		const measure = new OffscreenCanvas(1, 1).getContext('2d');
 		let textWidth = 0;
@@ -169,27 +171,17 @@ export class InfoStamp {
 		);
 		this.height = Math.round(this.lines.length * this.lineHeight + this.paddingY * 2);
 
-		const atBottom = input.position.startsWith('bottom');
-		this.x = input.position.endsWith('right') ? frameWidth - this.width - right : left;
-		let y = atBottom ? frameHeight - this.height - bottom : top;
-		// Slide along the stamp's own edge until it no longer covers the title or the mini map.
-		const gap = Math.round(margin * 0.4);
-		const avoid = (input.avoid ?? []).filter((rect): rect is FrameRect => rect !== null);
-		for (let pass = 0; pass < avoid.length + 1; pass++) {
-			let moved = false;
-			for (const rect of avoid) {
-				const ax = rect.x * frameWidth;
-				const ay = rect.y * frameHeight;
-				const ar = ax + rect.width * frameWidth;
-				const ab = ay + rect.height * frameHeight;
-				const overlaps = this.x < ar && this.x + this.width > ax && y < ab && y + this.height > ay;
-				if (!overlaps) continue;
-				y = atBottom ? ay - this.height - gap : ab + gap;
-				moved = true;
-			}
-			if (!moved) break;
-		}
-		this.y = Math.round(Math.min(Math.max(0, y), frameHeight - this.height));
+		const place = placeOverlay({
+			width: this.width,
+			height: this.height,
+			frameWidth,
+			frameHeight,
+			position: input.position,
+			safeArea: safe,
+			avoid: input.avoid,
+		});
+		this.x = place.x;
+		this.y = place.y;
 	}
 
 	private get font(): string {

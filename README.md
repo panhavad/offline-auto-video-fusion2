@@ -31,6 +31,7 @@ public landing page around the tool.
 - [GPS matching](#gps-matching)
 - [Face privacy](#face-privacy)
 - [Voice privacy](#voice-privacy)
+- [Clock](#clock)
 - [Time, location & weather stamp](#time-location--weather-stamp)
 - [Offline](#offline)
 - [Browser support](#browser-support)
@@ -482,6 +483,7 @@ instead.
 | Stabilizer | Software stabilization applied automatically to **every** clip. *Off* (default) skips it entirely; *Light* / *Standard* / *Strong* trade an increasing crop for an increasingly steady picture. See [Stabilization](#stabilization). |
 | Face privacy | Automatically finds human faces and hides them. *Off* (default) skips detection entirely; *Blur faces* / *Blur faces (strong)* soften them, *Pixelate faces* replaces them with blocks. See [Face privacy](#face-privacy). |
 | Voice privacy | Removes people talking near the camera and keeps the background sound. *Off* (default) keeps all sound; *Remove voices, keep background* cleans the speech it detects; *strict* is more sensitive and leaves wider margins. Every clip shows whether a voice was found and removed. See [Voice privacy](#voice-privacy). |
+| Clock | A large running clock on the video that starts at each clip's own recording time and counts up with it, with a choice of position, size and an optional date (default *off*). See [Clock](#clock). |
 | Time, location & weather stamp | Three independent toggles (or *Show all*) that burn the recording time (ticking with the video, in the place's own time zone), the place name and the weather at that hour into a corner of the video. See [Time, location & weather stamp](#time-location--weather-stamp). |
 | GPS mini map | An optional GPS group accepts GPX, KML, GeoJSON or CSV and previews the route in the shared output preview before merging. A timestamped track is matched by recording time: every frame looks up the track position for the clip's recording timestamp plus the elapsed time inside the clip, interpolated between the surrounding GPS fixes. See [GPS matching](#gps-matching). |
 | Time match tolerance | How long before the first or after the last GPS fix a clip may be recorded and still snap to that end of the route (default ±15 minutes; *Exact track time only* disables it). |
@@ -681,6 +683,8 @@ Other notes:
 - **Voice removal** (default *off*): conversations near the camera are replaced by the clip's own
   background sound, on your own machine; each clip reports whether a voice was removed or none was
   found. See [Voice privacy](#voice-privacy).
+- **Running clock** (default *off*): starts at the recording time stored in each video and counts up
+  while it plays. See [Clock](#clock).
 - **Time, location & weather stamp** (default *off*): recording time, place and weather burned into
   the video, each switchable on its own. See [Time, location & weather stamp](#time-location--weather-stamp).
 - **Title text burned into every frame**, with 9 positions (default *bottom right*) and a free
@@ -904,6 +908,24 @@ as speech and replaced too. A voice that is far away and barely above the backgr
 by the default mode — that is what *strict* and the per-clip report are for. **Listen to the output
 before publishing.**
 
+## Clock
+
+*Show a running clock on the video* burns large digits into the picture that start at the moment the
+clip was recorded and count up, second by second, while it plays. Every clip starts at its own
+time, and a moment taken from the middle of a clip (intro teaser, highlight reel) shows the time of
+that moment. It is **off by default**.
+
+The time comes from the video file alone, so nothing is looked up online. It is read from the
+recording time tag, then the container's *Media created* time, then a timestamp in the file name.
+A clip that stores none of these falls back to the file's modified time; the panel and the log say
+so, because that time can be off.
+
+The clock shows the wall time of the place: phones store their offset from UTC with the recording
+time (`2026-08-22T08:34:25+0900`), and that offset is used wherever the merge runs. Files without
+one use the zone of the place if the stamp below has looked it up, and otherwise the zone of this
+device. The stamp and the GPS mini map show the same local time. The clock steps aside for the title and the GPS mini map, stays inside the app safe zones of
+a highlight reel, and is shrunk when it would not fit the width of the frame.
+
 ## Time, location & weather stamp
 
 An optional box burned into a corner of the video, with three lines that can be switched on
@@ -1023,6 +1045,7 @@ src/lib/face-detector.ts       RetinaFace on ONNX Runtime Web (WebGPU, or WebAss
 src/lib/face-track.ts          links detections into tracks and interpolates between them
 src/lib/voice-removal.ts       speech detection (band level + cepstral pitch) and STFT voice replacement
 src/lib/info-stamp.ts          time / location / weather stamp drawing
+src/lib/clock-overlay.ts        running clock drawing (time logic in src/lib/clock-time.ts)
 src/lib/canvas-icons.ts        draws the shared vector icons onto a canvas (used by the stamp)
 src/lib/place-weather.ts       place-name (Nominatim) and weather (Open-Meteo) lookups with a local cache
 src/assets/                    the bundled face detection model (RetinaFace ResNet-50) and its license

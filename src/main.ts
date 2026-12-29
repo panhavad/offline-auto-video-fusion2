@@ -6,6 +6,8 @@ import { FACE_BLUR_LABELS } from './lib/face-blur';
 import { FACE_DETECTOR_FILES } from './lib/face-detector';
 import { GpsMiniMap, type GpsOverlayInput } from './lib/gps-map';
 import { formatOffset, isTimedTrack, planGpsMatches, sampleTrackAt } from './lib/gps-match';
+import { ClockOverlay, type ClockInput } from './lib/clock-overlay';
+import { createClock } from './lib/clock-time';
 import { InfoStamp, formatCoordinates, formatWeather, describeWeather, stampEnabled, type InfoStampInput } from './lib/info-stamp';
 import { lookupPlace, lookupWeather } from './lib/place-weather';
 import { VOICE_REMOVAL_LABELS } from './lib/voice-removal';
@@ -21,6 +23,7 @@ import {
 	sanitizeHighlightMaxSeconds,
 	sanitizeIntroClipSeconds,
 	sanitizeIntroMaxSeconds,
+	sanitizeClockSize,
 	sanitizeTitleScale,
 	saveSettings,
 	type AppSettings,
@@ -124,6 +127,12 @@ const ui = {
 	stampAll: el<HTMLButtonElement>('stamp-all'),
 	stampPosition: el<HTMLSelectElement>('stamp-position'),
 	stampStatus: el<HTMLSpanElement>('stamp-status'),
+	clockEnabled: el<HTMLInputElement>('clock-enabled'),
+	clockOptions: el<HTMLDivElement>('clock-options'),
+	clockPosition: el<HTMLSelectElement>('clock-position'),
+	clockSize: el<HTMLInputElement>('clock-size'),
+	clockDate: el<HTMLInputElement>('clock-date'),
+	clockStatus: el<HTMLSpanElement>('clock-status'),
 	gpsFile: el<HTMLInputElement>('gps-file'),
 	gpsClear: el<HTMLButtonElement>('gps-clear'),
 	gpsStatus: el<HTMLSpanElement>('gps-status'),
@@ -363,6 +372,10 @@ const applySettingsToForm = () => {
 	ui.stampWeather.checked = settings.stampShowWeather;
 	ui.stampPosition.value = settings.stampPosition;
 	updateStampAllButton();
+	ui.clockEnabled.checked = settings.clockEnabled;
+	ui.clockPosition.value = settings.clockPosition;
+	ui.clockSize.value = String(settings.clockSize);
+	ui.clockDate.checked = settings.clockShowDate;
 	ui.gpsPosition.value = settings.gpsMapPosition;
 	ui.gpsSize.value = String(settings.gpsMapSize);
 	ui.gpsBackground.value = settings.gpsMapBackground;
@@ -423,6 +436,10 @@ const readSettingsFromForm = () => {
 	settings.stampShowWeather = ui.stampWeather.checked;
 	settings.stampPosition = ui.stampPosition.value as AppSettings['stampPosition'];
 	updateStampAllButton();
+	settings.clockEnabled = ui.clockEnabled.checked;
+	settings.clockPosition = ui.clockPosition.value as AppSettings['clockPosition'];
+	settings.clockSize = sanitizeClockSize(ui.clockSize.value || DEFAULT_SETTINGS.clockSize);
+	settings.clockShowDate = ui.clockDate.checked;
 	settings.gpsMapPosition = ui.gpsPosition.value as AppSettings['gpsMapPosition'];
 	settings.gpsMapSize = Math.min(50, Math.max(15, Number(ui.gpsSize.value) || DEFAULT_SETTINGS.gpsMapSize));
 	settings.gpsMapBackground = ui.gpsBackground.value as AppSettings['gpsMapBackground'];
@@ -510,6 +527,10 @@ const mergeSettings = (): MergeSettings => {
 		stampShowLocation: settings.stampShowLocation,
 		stampShowWeather: settings.stampShowWeather,
 		stampPosition: settings.stampPosition,
+		clockEnabled: settings.clockEnabled,
+		clockPosition: settings.clockPosition,
+		clockSize: settings.clockSize,
+		clockShowDate: settings.clockShowDate,
 		includeAudio: settings.includeAudio,
 		preferHardware: settings.preferHardware,
 		accelerationMode: settings.accelerationMode,
@@ -561,6 +582,9 @@ const createdAtOf = (entry: ClipEntry): number => entry.probe?.createdAt ?? entr
 
 const createdAtSourceOf = (entry: ClipEntry): CreationDateSource =>
 	entry.probe?.createdAt ? entry.probe.createdAtSource ?? 'metadata' : 'modified';
+
+const utcOffsetOf = (entry: ClipEntry): number | null =>
+	entry.probe?.createdAt ? entry.probe.createdAtUtcOffset : null;
 
 const plannedSeconds = (entry: ClipEntry): number => {
 	const duration = entry.probe?.duration ?? 0;
@@ -665,6 +689,7 @@ const gpsInputsFor = (clips: PlannedClip[], avoid: FrameRect | null): Map<string
 		inputs.set(clip.key, {
 			points: gpsTrack.points,
 			clipStartTime: recordedAt + offsetMs,
+			utcOffsetMinutes: utcOffsetOf(clip.entry),
 			trackStartTime: trackStart === null ? null : trackStart + offsetMs,
 			matchToleranceMs: match?.toleranceMs ?? settings.gpsMatchTolerance * 60_000,
 			clipDuration: clip.seconds,
@@ -851,10 +876,48 @@ const stampInputFor = (clip: PlannedClip, avoid: FrameRect | null): InfoStampInp
 		showWeather: settings.stampShowWeather,
 		position: settings.stampPosition,
 		startTime: clip.entry.probe ? createdAtOf(clip.entry) + (clip.segment?.start ?? 0) * 1000 : null,
+		utcOffsetMinutes: utcOffsetOf(clip.entry),
 		info: stampLookups.get(clip.entry.id)?.info ?? null,
 		safeArea: safeAreaFor(settings),
 		avoid: [avoid],
 	};
+};
+
+/** Clock drawing input for a clip: its own recording time, moved along with a teaser or highlight cut. */
+const clockInputFor = (clip: PlannedClip, avoid: FrameRect | null): ClockInput | null => {
+	if (!settings.clockEnabled || !clip.entry.probe) return null;
+	return {
+		startTime: createdAtOf(clip.entry) + (clip.segment?.start ?? 0) * 1000,
+		utcOffsetMinutes: utcOffsetOf(clip.entry),
+		timeZone: stampLookups.get(clip.entry.id)?.info.timeZone ?? null,
+		position: settings.clockPosition,
+		size: settings.clockSize,
+		showDate: settings.clockShowDate,
+		safeArea: safeAreaFor(settings),
+		avoid: [avoid],
+	};
+};
+
+/** Says what the clock starts at and where that time was read from, and flags clips that carry none. */
+const updateClockStatus = () => {
+	ui.clockOptions.classList.toggle('hidden', !settings.clockEnabled);
+	const clips = planOutput(sortedEntries().filter(isEligible)).clips.filter((clip) => !clip.intro);
+	const first = clips[0];
+	const input = first ? clockInputFor(first, null) : null;
+	if (!first || !input) {
+		ui.clockStatus.textContent = settings.clockEnabled
+			? 'Choose a folder: the clock of each clip starts at the time it was recorded.'
+			: 'Starts at the recording time stored in each video and counts up while it plays.';
+		return;
+	}
+	const { time, date } = createClock(input.startTime, input)(0);
+	const undated = clips.filter((clip) => createdAtSourceOf(clip.entry) === 'modified').length;
+	ui.clockStatus.textContent =
+		`First clip starts at ${time}, ${date} (from the ${CREATION_DATE_SOURCE_LABELS[createdAtSourceOf(first.entry)]}).` +
+		(undated > 0
+			? ` ${undated} of ${clips.length} clip${clips.length === 1 ? '' : 's'} store${undated === 1 ? 's' : ''} no recording time, ` +
+				'so the file\'s modified time is used there and can be off.'
+			: '');
 };
 
 interface StampSummaryPart {
@@ -951,6 +1014,7 @@ const previewGpsInput = (
 	return {
 		points: gpsTrack.points,
 		clipStartTime: firstTime,
+		utcOffsetMinutes: null,
 		trackStartTime: firstTime,
 		matchToleranceMs: settings.gpsMatchTolerance * 60_000,
 		clipDuration: duration,
@@ -1045,6 +1109,7 @@ const drawStampPreview = (context: CanvasRenderingContext2D, width: number, heig
 				showWeather: settings.stampShowWeather,
 				position: settings.stampPosition,
 				startTime: fromClip?.startTime ?? Date.now(),
+				utcOffsetMinutes: fromClip?.utcOffsetMinutes ?? null,
 				info: {
 					timeZone: null,
 					placeName: 'Place where the clip was filmed',
@@ -1056,7 +1121,31 @@ const drawStampPreview = (context: CanvasRenderingContext2D, width: number, heig
 	new InfoStamp({ ...input, avoid }, width, height).draw(context, 0);
 };
 
+/** Clock at the start of the first clip, or the current time before any clip is loaded. */
+const drawClockPreview = (
+	context: CanvasRenderingContext2D,
+	width: number,
+	height: number,
+	avoid: (FrameRect | null)[],
+): FrameRect | null => {
+	if (!settings.clockEnabled) return null;
+	const first = planOutput(sortedEntries().filter(isEligible)).clips.find((clip) => !clip.intro);
+	const input = (first && clockInputFor(first, null)) ?? {
+		startTime: Date.now(),
+		utcOffsetMinutes: null,
+		timeZone: null,
+		position: settings.clockPosition,
+		size: settings.clockSize,
+		showDate: settings.clockShowDate,
+		safeArea: safeAreaFor(settings),
+	};
+	const clock = new ClockOverlay({ ...input, avoid }, width, height);
+	clock.draw(context, 0);
+	return clock.frameRect;
+};
+
 const updateOverlayPreviews = () => {
+	updateClockStatus();
 	const merge = mergeSettings();
 	const forcedRatio = parseAspectRatio(merge.aspectRatio);
 	const firstClip = sortedEntries().find(isEligible)?.probe;
@@ -1078,7 +1167,8 @@ const updateOverlayPreviews = () => {
 		if (title) outputContext.drawImage(title.canvas, title.x, title.y);
 		const titleRect = overlayRect(title, outputWidth, outputHeight);
 		const mapRect = drawGpsAtMidpoint(outputContext, outputWidth, outputHeight, safeArea ? titleRect : null);
-		drawStampPreview(outputContext, outputWidth, outputHeight, [titleRect, mapRect]);
+		const clockRect = drawClockPreview(outputContext, outputWidth, outputHeight, [titleRect, mapRect]);
+		drawStampPreview(outputContext, outputWidth, outputHeight, [titleRect, mapRect, clockRect]);
 	}
 
 	ui.overlayPreviewNote.textContent =
@@ -1165,6 +1255,7 @@ const updatePlayer = () => {
 		intro: clip.intro,
 		gps: gps.get(clip.key) ?? null,
 		stamp: stampInputFor(clip, clip.intro ? null : titleRect),
+		clock: clockInputFor(clip, clip.intro ? null : titleRect),
 		seed: index * 7919 + 17,
 	}));
 
@@ -1444,6 +1535,7 @@ const updateSummary = () => {
 			`${settings.faceBlur === 'off' ? '' : ` · ${FACE_BLUR_LABELS[settings.faceBlur]}`}` +
 			`${settings.voiceRemoval === 'off' ? '' : ` · ${VOICE_REMOVAL_LABELS[settings.voiceRemoval]}`}` +
 			`${stampEnabled(settings) ? ' · time/place/weather stamp' : ''}` +
+			`${settings.clockEnabled ? ' · clock' : ''}` +
 			`${gpsTrack ? ' · GPS mini map' : ''}` +
 			`${probing ? ' · still reading metadata…' : ''}`;
 		ui.highlightInfo.textContent =
@@ -1493,6 +1585,7 @@ const updateSummary = () => {
 			`${settings.faceBlur === 'off' ? '' : ` · ${FACE_BLUR_LABELS[settings.faceBlur]}`}` +
 			`${settings.voiceRemoval === 'off' ? '' : ` · ${VOICE_REMOVAL_LABELS[settings.voiceRemoval]}`}` +
 			`${stampEnabled(settings) ? ' · time/place/weather stamp' : ''}` +
+			`${settings.clockEnabled ? ' · clock' : ''}` +
 			`${gpsTrack ? ` · ${describeGpsMatches(eligible, gpsTrack)}` : ''}` +
 			`${probing ? ' · still reading metadata…' : ''}` +
 			(settings.sortKey === 'manual'
@@ -1714,6 +1807,10 @@ const setBusy = (busy: boolean) => {
 		ui.stampWeather,
 		ui.stampAll,
 		ui.stampPosition,
+		ui.clockEnabled,
+		ui.clockPosition,
+		ui.clockSize,
+		ui.clockDate,
 		ui.gpsFile,
 		ui.gpsClear,
 		ui.gpsPosition,
@@ -1946,6 +2043,12 @@ const startMerge = async () => {
 			}
 		}
 
+		if (settings.clockEnabled) {
+			for (const { entry } of clips.filter((clip) => !clip.intro && createdAtSourceOf(clip.entry) === 'modified')) {
+				addLog(`"${entry.path}" stores no recording time, so its clock starts at the file's modified time, which can be off.`, 'warn');
+			}
+		}
+
 		const output = await createOutputTarget(outputFileName);
 		if (!output) return;
 		outputLocation = output.where;
@@ -1967,6 +2070,7 @@ const startMerge = async () => {
 				sourceFrameRate: entry.probe?.frameRate ?? null,
 				recordedAt: createdAtOf(entry),
 				recordedAtSource: createdAtSourceOf(entry),
+				recordedAtUtcOffset: utcOffsetOf(entry),
 				recordedLocation: entry.probe?.location ?? null,
 				segment,
 				stamp: stampEnabled(settings) ? stampLookups.get(entry.id)?.info ?? null : null,
@@ -2141,6 +2245,7 @@ function handleWorkerError(event: ErrorEvent) {
 			codec: null,
 			createdAt: null,
 			createdAtSource: null,
+			createdAtUtcOffset: null,
 			location: null,
 			thumbnail: null,
 		});
@@ -2226,6 +2331,10 @@ for (const control of [
 	ui.stampLocation,
 	ui.stampWeather,
 	ui.stampPosition,
+	ui.clockEnabled,
+	ui.clockPosition,
+	ui.clockSize,
+	ui.clockDate,
 	ui.gpsPosition,
 	ui.gpsSize,
 	ui.gpsBackground,
@@ -2244,6 +2353,7 @@ for (const control of [
 		// Show the values that are actually used, e.g. after an out-of-range entry was clamped.
 		ui.highlightSeconds.value = String(settings.highlightClipSeconds);
 		ui.highlightMax.value = String(settings.highlightMaxSeconds);
+		ui.clockSize.value = String(settings.clockSize);
 		ui.introSeconds.value = String(settings.introClipSeconds);
 		ui.introMax.value = String(settings.introMaxSeconds);
 		applyModeState();
@@ -2251,7 +2361,7 @@ for (const control of [
 	});
 }
 
-for (const control of [ui.titleText, ui.titleScale, ui.gpsSize, ui.gpsRotation, ui.gpsOpacity]) {
+for (const control of [ui.titleText, ui.titleScale, ui.clockSize, ui.gpsSize, ui.gpsRotation, ui.gpsOpacity]) {
 	control.addEventListener('input', () => {
 		readSettingsFromForm();
 		updateOverlayPreviews();

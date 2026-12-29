@@ -10,6 +10,7 @@
 import { ALL_FORMATS, AudioSampleSink, BlobSource, CanvasSink, Input, VideoSampleSink } from 'mediabunny';
 import type { AudioSample, InputAudioTrack, InputVideoTrack, VideoSinkDecoderOptions } from 'mediabunny';
 import { AUDIO_CHANNELS, AUDIO_SAMPLE_RATE, AudioNormalizer } from '../lib/audio';
+import { ClockOverlay, type ClockInput } from '../lib/clock-overlay';
 import {
 	BlurredBackdrop,
 	applyEffectOverlay,
@@ -88,6 +89,8 @@ export interface ClipRenderJob {
 	gps: GpsOverlayInput | null;
 	/** Time / location / weather stamp, or null when switched off. */
 	stamp: InfoStampInput | null;
+	/** Clock that counts up from the clip's recording time, or null when switched off. */
+	clock: ClockInput | null;
 }
 
 export interface ClipRenderSink {
@@ -234,9 +237,13 @@ export async function renderClip(
 	const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
 	if (!ctx) throw new Error('Could not create a 2D rendering context.');
 	const gpsMap = job.gps ? new GpsMiniMap(job.gps, job.width, job.height) : null;
+	const mapArea = gpsMap ? [gpsMap.frameRect] : [];
+	const clock = job.clock
+		? new ClockOverlay({ ...job.clock, avoid: [...(job.clock.avoid ?? []), ...mapArea] }, job.width, job.height)
+		: null;
 	const stamp = job.stamp
 		? new InfoStamp(
-				{ ...job.stamp, avoid: [...(job.stamp.avoid ?? []), ...(gpsMap ? [gpsMap.frameRect] : [])] },
+				{ ...job.stamp, avoid: [...(job.stamp.avoid ?? []), ...mapArea, ...(clock ? [clock.frameRect] : [])] },
 				job.width,
 				job.height,
 			)
@@ -436,6 +443,7 @@ export async function renderClip(
 				if (!job.titleOnTop) drawOverlay();
 				gpsMap?.draw(ctx, timestamp);
 				stamp?.draw(ctx, timestamp);
+				clock?.draw(ctx, timestamp);
 				if (job.titleOnTop) drawOverlay();
 				// Snapshotting the canvas is what hands the pixels over to the encoder thread; from
 				// here on the frame is just a handle, so it can safely cross a worker boundary.
